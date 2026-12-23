@@ -12,7 +12,6 @@ import { AthleteInfoForm } from "./components/AthleteInfoForm";
 import { CombinedChart } from "./components/CombinedChart";
 import { ExportPanel } from "./components/ExportPanel";
 import { Header } from "./components/Header";
-import { PerformancePanel } from "./components/PerformancePanel";
 import { RaceEstimates } from "./components/RaceEstimates";
 import { RaceTimeInputTable } from "./components/RaceTimeInputTable";
 import { SummaryCards } from "./components/SummaryCards";
@@ -99,7 +98,7 @@ function App() {
         maxLactateTest,
         zoneCount,
         athleteInfo.maxHeartRate,
-        athleteInfo,
+        athleteInfo.weeklyKm,
       ),
     [
       steps,
@@ -108,7 +107,8 @@ function App() {
       raceTimes,
       maxLactateTest,
       zoneCount,
-      athleteInfo,
+      athleteInfo.maxHeartRate,
+      athleteInfo.weeklyKm,
     ],
   );
 
@@ -180,12 +180,6 @@ function App() {
               language={language}
               weeklyKm={athleteInfo.weeklyKm}
               onWeeklyKmChange={(weeklyKm) => setAthleteInfo((current) => ({ ...current, weeklyKm }))}
-            />
-            <PerformancePanel
-              language={language}
-              athlete={athleteInfo}
-              onChange={setAthleteInfo}
-              profile={analysis.speedProfile}
             />
           </div>
         )}

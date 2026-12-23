@@ -269,7 +269,6 @@ function buildSummary(
 
 function publicResults(analysis: AppAnalysis) {
   return {
-    speedProfile: analysis.speedProfile,
     eightMinuteMarker: analysis.eightMinuteMarker,
     aerobicThreshold: stripThreshold(analysis.selectedThresholds.aerobic),
     anaerobicThreshold: stripThreshold(analysis.selectedThresholds.anaerobic),

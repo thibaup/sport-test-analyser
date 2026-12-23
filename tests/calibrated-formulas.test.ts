@@ -6,7 +6,8 @@ import { raceMethodLabel } from '../src/lib/i18n';
 import { estimateRaceOnlyPerformances, estimateRiegelTimeForDistance, predictCurveTime } from '../src/lib/raceCalculations';
 import { calculateBaselineLactate, calculateReferenceLt1, toReferenceDataPoints } from '../src/lib/referenceThresholds';
 import { generateTargetPaces } from '../src/lib/targetPaces';
-import type { PerformanceInputs, RaceTime, TestStep, ThresholdPair } from '../src/types/lactate';
+import { estimateVvo2Speed } from '../src/lib/trainingZones';
+import type { RaceTime, TestStep, ThresholdPair } from '../src/types/lactate';
 
 const race = (distanceMeters: number, timeSeconds: number, id = `${distanceMeters}-${timeSeconds}`): RaceTime =>
   ({ id, distanceMeters, timeSeconds });
@@ -103,8 +104,8 @@ describe('several races', () => {
 });
 
 describe('sprint and race-specific targets', () => {
-  const targets = (races: RaceTime[] = [], inputs: PerformanceInputs = {}) =>
-    analyzeTest(exampleTestSteps, defaultThresholdControls, 'advanced', races, exampleMaxLactateTest, 7, undefined, inputs).targets;
+  const targets = (races: RaceTime[] = []) =>
+    analyzeTest(exampleTestSteps, defaultThresholdControls, 'advanced', races, exampleMaxLactateTest).targets;
   const rows = (result: ReturnType<typeof targets>, id: string) => result.find((target) => target.id === id)!.times;
   const row = (result: ReturnType<typeof targets>, id: string, distance: number) =>
     rows(result, id).find((time) => time.distanceMeters === distance)!;
@@ -129,19 +130,18 @@ describe('sprint and race-specific targets', () => {
   });
 
   it.each([
-    ['no races', [], {}],
-    ['a 5 km race', exampleRaceTimes, {}],
-    ['a measured aerobic speed', [], { aerobicSpeedKmh: 19 }],
-    ['a measured top speed', [], { aerobicSpeedKmh: 19, sprintSpeedKmh: 24 }],
-  ] as [string, RaceTime[], PerformanceInputs][])('keeps 200 m sprints faster than race-specific repetitions with %s', (_, races, inputs) => {
-    const result = targets(races, inputs);
+    ['no races', []],
+    ['a 5 km race', exampleRaceTimes],
+  ] as [string, RaceTime[]][])('keeps 200 m sprints faster than race-specific repetitions with %s', (_, races) => {
+    const result = targets(races);
     expect(row(result, 'sprint', 200).speedFromKmh).toBeGreaterThan(row(result, 'race-resistance', 200).speedToKmh);
   });
 
-  it('uses 1.33 x a measured vVO2max as all-out 100 m speed', () => {
-    const time = row(targets([], { aerobicSpeedKmh: 20 }), 'sprint', 100);
-    expect(time.speedFromKmh).toBeCloseTo(20 * 1.33 * 0.9, 2);
-    expect(time.speedToKmh).toBeCloseTo(20 * 1.33 * 0.95, 2);
+  it('uses 1.45 x the estimated vVO2 as all-out 100 m speed without races', () => {
+    const vvo2 = estimateVvo2Speed(15.73, 16.6, exampleMaxLactateTest.lactate!);
+    const time = row(targets(), 'sprint', 100);
+    expect(time.speedFromKmh).toBeCloseTo(vvo2 * 1.45 * 0.9, 2);
+    expect(time.speedToKmh).toBeCloseTo(vvo2 * 1.45 * 0.95, 2);
   });
 
   it('does not raise sprint targets when only LT1 is lower', () => {
@@ -150,13 +150,6 @@ describe('sprint and race-specific targets', () => {
     const sprint = (lt1: number) => generateTargetPaces(pair(lt1), points, 'advanced', [], 12)
       .find((target) => target.id === 'sprint')!.times;
     expect(sprint(11.5)).toEqual(sprint(14.8));
-  });
-
-  it('scales estimated targets to a lower measured top speed instead of dropping them', () => {
-    const sprint = targets([], { aerobicSpeedKmh: 19, sprintSpeedKmh: 24 }).find((target) => target.id === 'sprint')!;
-    expect(sprint.excludedDistances).toBeUndefined();
-    expect(sprint.times.find((time) => time.distanceMeters === 100)!.speedToKmh).toBeCloseTo(24 * 0.95, 2);
-    expect(Math.max(...sprint.times.map((time) => time.speedToKmh))).toBeLessThanOrEqual(24);
   });
 
   it('warns about a low lactate endpoint only when the targets depend on the test', () => {

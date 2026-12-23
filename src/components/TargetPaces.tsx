@@ -9,7 +9,6 @@ import type {
   TargetRecoveryType,
   TargetTimeOverride,
 } from "../types/lactate";
-import { SpeedResults } from "./PerformancePanel";
 import { EditableDuration } from "./EditableDuration";
 import { EditableNumber } from "./EditableNumber";
 
@@ -87,8 +86,6 @@ export function TargetPaces({
           {active.excludedDistances.map(d => d + " m").join(", ")}.
         </p>
       )}
-      {["sprint", "race-resistance", "vo2max"].includes(active.id) &&
-        <SpeedResults profile={analysis.speedProfile} language={language} />}
       <div className="mt-5 grid gap-4 lg:grid-cols-[0.85fr_1.8fr]">
         <article className="rounded-xl border border-slate-200 bg-slate-50 p-5">
           <h3 className="text-lg font-semibold text-slate-950">

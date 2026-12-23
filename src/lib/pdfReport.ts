@@ -255,13 +255,9 @@ function drawProtocol(
   y: number,
 ): number {
   y = sectionTitle(doc, labels.protocol, y);
-  const profile = input.analysis.speedProfile;
   const protocol = [
     input.athleteInfo.protocol || defaultProtocol(input),
     input.athleteInfo.weeklyKm && input.athleteInfo.weeklyKm > 0 ? input.athleteInfo.weeklyKm + " km/week" : "",
-    profile.aerobicSpeedKmh ? "MAS " + profile.aerobicSpeedKmh + " km/h" : "",
-    profile.reserveKmh ? "ASR " + profile.reserveKmh + " km/h" : "",
-    profile.intervalSpeedKmh ? `15 s / 15 s (${profile.reservePercent}%) ${profile.intervalSpeedKmh} km/h` : "",
   ].filter(Boolean).join("  |  ");
   const metaRows = [
     [

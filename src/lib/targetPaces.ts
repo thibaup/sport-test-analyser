@@ -1,7 +1,6 @@
 import type {
   RaceEstimate,
   RaceTime,
-  SpeedProfile,
   TargetDistanceTime,
   TargetPaceCategory,
   TargetRecoveryType,
@@ -57,12 +56,11 @@ type TargetCategoryConfig = AnchoredCategory | AllOutCategory;
 type SpeedRange = { fromKmh: number; toKmh: number; formula: string };
 
 /**
- * All-out 100 m speed relative to vVO2max, used only without race results.
- * Measured: median of 22 endurance runners (1.18-1.51; doi 10.3389/fphys.2026.1912310).
- * Estimated from the lactate test: that estimate runs about 13% below a treadmill value, so its ratio is higher.
- * Those runners gave 1.49-1.59; the race distance curve gives 1.39-1.47. 1.45 keeps the targets on the careful side.
+ * All-out 100 m speed relative to the vVO2 estimated from the lactate test, used only without race results.
+ * 22 endurance runners (doi 10.3389/fphys.2026.1912310) gave 1.49-1.59; the race distance curve gives 1.39-1.47.
+ * 1.45 keeps the targets on the careful side.
  */
-const hundredMeterRatio = { measured: 1.33, estimated: 1.45 };
+const hundredMeterRatio = 1.45;
 
 const targetCategories: TargetCategoryConfig[] = [
   {
@@ -197,7 +195,6 @@ export function generateTargetPaces(
   profile: ZoneProfile,
   raceTimes: RaceTime[] = [],
   lactateMaxOverride?: number,
-  profileSpeeds: SpeedProfile = {},
 ): TargetPaceCategory[] {
   const aerobic = thresholds.aerobic?.speedKmh;
   const anaerobic = thresholds.anaerobic?.speedKmh;
@@ -205,9 +202,8 @@ export function generateTargetPaces(
 
   const maxTested = Math.max(...points.map((point) => point.speedKmh));
   const maxLactate = lactateMaxOverride ?? Math.max(...points.map((point) => point.lactate));
-  const vvo2 = profileSpeeds.aerobicSpeedKmh ?? estimateVvo2Speed(anaerobic, maxTested, maxLactate);
-  const measuredTopSpeed = profileSpeeds.conflict ? undefined : profileSpeeds.sprintSpeedKmh;
-  const fallbackHundred = estimateAllOutHundred(vvo2, profileSpeeds.aerobicSpeedKmh !== undefined, measuredTopSpeed);
+  const vvo2 = estimateVvo2Speed(anaerobic, maxTested, maxLactate);
+  const fallbackHundred = { distanceMeters: 100, timeSeconds: timeForDistanceSeconds(100, vvo2 * hundredMeterRatio) };
   const profileSetting = profileSettings[profile];
   const hasRaceEvidence = usableRaceTimes(raceTimes).length > 0;
 
@@ -217,8 +213,7 @@ export function generateTargetPaces(
     const allOut = isAllOutCategory(category);
     const speedFloor = category.id === 'extensive' ? aerobic : 0;
     const speedCeiling = category.id === 'easy-intervals' ? aerobic
-      : category.id === 'extensive' ? anaerobic
-      : allOut ? measuredTopSpeed ?? Infinity : Infinity;
+      : category.id === 'extensive' ? anaerobic : Infinity;
     const excludedDistances: number[] = [];
     const times: TargetDistanceTime[] = [];
     for (const distance of category.distancesMeters) {
@@ -313,12 +308,6 @@ function allOutSpeedRange(
     toKmh: allOutKmh * category.allOutTo,
     formula: `${source} × ${Math.round(category.allOutFrom * 100)}–${Math.round(category.allOutTo * 100)}% speed`,
   };
-}
-
-/** Stand-in for a race result: an estimated all-out 100 m, never faster than a measured top speed. */
-function estimateAllOutHundred(vvo2Kmh: number, vvo2Measured: boolean, topSpeedKmh = Infinity): UsableRaceTime {
-  const speed = Math.min(vvo2Kmh * (vvo2Measured ? hundredMeterRatio.measured : hundredMeterRatio.estimated), topSpeedKmh);
-  return { distanceMeters: 100, timeSeconds: timeForDistanceSeconds(100, speed) };
 }
 
 function calculateDistanceRecommendation(
@@ -423,14 +412,12 @@ export function estimateRacePerformances(
   raceTimes: RaceTime[] = [],
   lactateMaxOverride?: number,
   weeklyKm?: number,
-  aerobicSpeedKmh?: number,
 ): RaceEstimate[] {
   const raceEstimates = estimateRaceOnlyPerformances(raceTimes, weeklyKm);
   const lactateEstimates = estimateLactateRacePerformances(
     thresholds,
     points,
     lactateMaxOverride,
-    aerobicSpeedKmh,
   );
   if (raceEstimates.length === 0) return lactateEstimates;
   if (lactateEstimates.length === 0) return raceEstimates;
@@ -484,14 +471,13 @@ function estimateLactateRacePerformances(
   thresholds: ThresholdPair,
   points: ValidTestPoint[],
   lactateMaxOverride?: number,
-  aerobicSpeedKmh?: number,
 ): RaceEstimate[] {
   const aerobic = thresholds.aerobic?.speedKmh;
   const anaerobic = thresholds.anaerobic?.speedKmh;
   if (!aerobic || !anaerobic || anaerobic <= aerobic || points.length < 5) return [];
   const maxTested = Math.max(...points.map((point) => point.speedKmh));
   const maxLactate = lactateMaxOverride ?? Math.max(...points.map((point) => point.lactate));
-  const vvo2 = aerobicSpeedKmh ?? estimateVvo2Speed(anaerobic, maxTested, maxLactate);
+  const vvo2 = estimateVvo2Speed(anaerobic, maxTested, maxLactate);
   const vdot = oxygenCost((vvo2 * 1000) / 60);
   const enduranceScore = clamp((aerobic / anaerobic - 0.78) / 0.14, 0, 1);
 

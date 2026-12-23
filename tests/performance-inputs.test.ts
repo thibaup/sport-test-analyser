@@ -4,30 +4,13 @@ import { analyzeTest } from '../src/lib/analysisEngine';
 import { targetWindowText } from '../src/lib/conversions';
 import { applyTimeOverrides, createEmptyTimeOverrides, updateTargetOverride } from '../src/lib/timeOverrides';
 import { toValidPoints } from '../src/lib/curveFitting';
-import { calculateSpeedProfile, eightMinuteMarker } from '../src/lib/performanceInputs';
+import { eightMinuteMarker } from '../src/lib/eightMinuteMarker';
 import type { ZoneProfile } from '../src/types/lactate';
 
 const demo = (profile: ZoneProfile = 'advanced') =>
   analyzeTest(exampleTestSteps, defaultThresholdControls, profile, exampleRaceTimes, exampleMaxLactateTest);
 
-describe('speed and protocol inputs', () => {
-  it('uses direct aerobic speed before ramp peak and uses the selected fraction of reserve', () => {
-    const measurements = { aerobicSpeedKmh: 18, sprintSpeedKmh: 30, rampPeakKmh: 22 };
-    expect(calculateSpeedProfile(measurements)).toMatchObject({
-      aerobicSource: 'measured', reserveKmh: 12, intervalSpeedKmh: 21, intervalDistanceMeters: 87.5,
-    });
-    expect(calculateSpeedProfile({ ...measurements, reservePercent: 50 }).intervalSpeedKmh).toBe(24);
-    expect(calculateSpeedProfile({ rampPeakKmh: 20 })).toMatchObject({ aerobicSource: 'ramp', aerobicSpeedKmh: 19 });
-  });
-
-  it('withholds invalid speed prescriptions', () => {
-    const invalid = calculateSpeedProfile({ aerobicSpeedKmh: 18, sprintSpeedKmh: 17 });
-    expect(invalid.conflict).toBe(true);
-    expect(invalid.intervalSpeedKmh).toBeUndefined();
-    expect(calculateSpeedProfile({ aerobicSpeedKmh: 18, sprintSpeedKmh: 30, reservePercent: 110 }).intervalSpeedKmh)
-      .toBeUndefined();
-  });
-
+describe('protocol inputs', () => {
   it('keeps the eight-minute result separate and requires every stage to match', () => {
     const points = toValidPoints(exampleTestSteps).map(p => ({ ...p, durationSeconds: 480 }));
     expect(eightMinuteMarker(points)?.intensity).toBeCloseTo(15.25, 2);
@@ -78,7 +61,7 @@ describe('combined analysis', () => {
     const half = { id: 'half', distanceMeters: 21097.5, timeSeconds: 5100 };
     const predictions = (races = exampleRaceTimes, weeklyKm?: number) =>
       analyzeTest(exampleTestSteps, defaultThresholdControls, 'advanced', races, exampleMaxLactateTest, 7,
-        undefined, { weeklyKm }).raceEstimates;
+        undefined, weeklyKm).raceEstimates;
     const marathon = (results: ReturnType<typeof predictions>) => results.find(r => r.distanceMeters === 42195)!;
     expect(marathon(predictions()).predictionModel).toBe('marathon_calibrated');
     expect(marathon(predictions(exampleRaceTimes, 60)).predictionModel).toBe('marathon_one');

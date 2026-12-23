@@ -1,6 +1,5 @@
 import { Activity, Gauge, HeartPulse, ShieldCheck, Timer, TrendingUp } from 'lucide-react';
 import { formatPace, formatSpeed, round } from '../lib/conversions';
-import { SpeedResults } from './PerformancePanel';
 import { t, type Language } from '../lib/i18n';
 import type { AppAnalysis, PaceUnit, SummaryMetric } from '../types/lactate';
 
@@ -107,7 +106,6 @@ export function SummaryCards({ analysis, paceUnit, language }: SummaryCardsProps
           <span className="ml-3">{formatPace(3600 / analysis.eightMinuteMarker.intensity, paceUnit)}</span>
         </div>
       )}
-      <SpeedResults profile={analysis.speedProfile} language={language} />
     </section>
   );
 }

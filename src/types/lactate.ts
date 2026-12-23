@@ -28,30 +28,12 @@ export type ZoneCount = 5 | 7;
 export type PaceUnit = 'minPerKm' | 'minPerMile';
 export type DistanceUnit = 'km' | 'mi';
 
-export interface PerformanceInputs {
-  weeklyKm?: number;
-  aerobicSpeedKmh?: number;
-  rampPeakKmh?: number;
-  sprintSpeedKmh?: number;
-  reservePercent?: number;
-}
-
-export interface SpeedProfile {
-  aerobicSpeedKmh?: number;
-  aerobicSource?: 'measured' | 'ramp';
-  sprintSpeedKmh?: number;
-  reserveKmh?: number;
-  reservePercent?: number;
-  intervalSpeedKmh?: number;
-  intervalDistanceMeters?: number;
-  conflict?: boolean;
-}
-
-export interface AthleteInfo extends PerformanceInputs {
+export interface AthleteInfo {
   athleteName: string;
   testDate: string;
   coachName: string;
   maxHeartRate?: number;
+  weeklyKm?: number;
   protocol: string;
   coachRemarks: string;
 }
@@ -282,7 +264,6 @@ export interface AppAnalysis {
   thresholdPairs: ThresholdPair[];
   selectedThresholds: ThresholdPair;
   maxLactate: MaxLactateResult;
-  speedProfile: SpeedProfile;
   eightMinuteMarker?: { intensity: number; lactate: number; heartRate?: number };
   zones: TrainingZone[];
   targets: TargetPaceCategory[];

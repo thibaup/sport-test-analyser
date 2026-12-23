@@ -1,11 +1,11 @@
-import type { AppAnalysis, MaxLactateTest, PerformanceInputs, RaceTime, TestStep, ThresholdControls, ZoneCount, ZoneProfile } from '../types/lactate';
+import type { AppAnalysis, MaxLactateTest, RaceTime, TestStep, ThresholdControls, ZoneCount, ZoneProfile } from '../types/lactate';
 import { generateAdvice } from './adviceEngine';
 import { calculateSpeedFromDuration, isFiniteNumber, round } from './conversions';
 import { createCurvePoints, toValidPoints } from './curveFitting';
 import { analyzeDataQuality } from './dataQuality';
 import { calculateThresholdPairs, selectConfiguredThresholdPair } from './lactateThresholds';
 import { estimateRacePerformances, generateTargetPaces } from './targetPaces';
-import { calculateSpeedProfile, eightMinuteMarker } from './performanceInputs';
+import { eightMinuteMarker } from './eightMinuteMarker';
 import { generateTrainingZones } from './trainingZones';
 
 export function analyzeTest(
@@ -16,7 +16,7 @@ export function analyzeTest(
   maxLactateTest?: MaxLactateTest,
   zoneCount: ZoneCount = 5,
   maxHeartRateOverride?: number,
-  performance: PerformanceInputs = {},
+  weeklyKm?: number,
 ): AppAnalysis {
   const quality = analyzeDataQuality(steps);
   const validPoints = toValidPoints(steps);
@@ -37,9 +37,8 @@ export function analyzeTest(
     });
   }
   const zones = generateTrainingZones(selectedThresholds, validPoints, zoneCount, maxLactate);
-  const speedProfile = calculateSpeedProfile(performance);
-  const targets = generateTargetPaces(selectedThresholds, validPoints, profile, raceTimes, maxLactate.value, speedProfile);
-  const raceEstimates = estimateRacePerformances(selectedThresholds, validPoints, raceTimes, maxLactate.value, performance.weeklyKm, speedProfile.aerobicSpeedKmh);
+  const targets = generateTargetPaces(selectedThresholds, validPoints, profile, raceTimes, maxLactate.value);
+  const raceEstimates = estimateRacePerformances(selectedThresholds, validPoints, raceTimes, maxLactate.value, weeklyKm);
   const advice = generateAdvice(validPoints, selectedThresholds, quality, zones);
 
   return {
@@ -49,7 +48,6 @@ export function analyzeTest(
     thresholdPairs,
     selectedThresholds,
     maxLactate,
-    speedProfile,
     eightMinuteMarker: eightMinuteMarker(validPoints),
     zones,
     targets,
