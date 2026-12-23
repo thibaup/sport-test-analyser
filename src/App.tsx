@@ -12,6 +12,7 @@ import { AthleteInfoForm } from "./components/AthleteInfoForm";
 import { CombinedChart } from "./components/CombinedChart";
 import { ExportPanel } from "./components/ExportPanel";
 import { Header } from "./components/Header";
+import { PerformancePanel } from "./components/PerformancePanel";
 import { RaceEstimates } from "./components/RaceEstimates";
 import { RaceTimeInputTable } from "./components/RaceTimeInputTable";
 import { SummaryCards } from "./components/SummaryCards";
@@ -22,6 +23,9 @@ import {
   defaultAthleteInfo,
   defaultMaxLactateTest,
   defaultThresholdControls,
+  exampleTestSteps,
+  exampleRaceTimes,
+  exampleMaxLactateTest,
 } from "./data/exampleTest";
 import { analyzeTest } from "./lib/analysisEngine";
 import { t, type Language } from "./lib/i18n";
@@ -60,14 +64,18 @@ const tabs: Array<{
   { id: "export", labelKey: "export", icon: FileDown },
 ];
 
+// A shareable local preview uses the existing sample data without changing the blank start.
+const demoQuery = new URLSearchParams(window.location.search).get("demo");
+const showExample = demoQuery === "1" || (window.location.protocol === "file:" && demoQuery === null);
+
 function App() {
   const [athleteInfo, setAthleteInfo] =
     useState<AthleteInfo>(defaultAthleteInfo);
-  const [steps, setSteps] = useState<TestStep[]>([]);
+  const [steps, setSteps] = useState<TestStep[]>(showExample ? exampleTestSteps : []);
   const [maxLactateTest, setMaxLactateTest] = useState<MaxLactateTest>(
-    defaultMaxLactateTest,
+    showExample ? exampleMaxLactateTest : defaultMaxLactateTest,
   );
-  const [raceTimes, setRaceTimes] = useState<RaceTime[]>([]);
+  const [raceTimes, setRaceTimes] = useState<RaceTime[]>(showExample ? exampleRaceTimes : []);
   const [thresholdControls, setThresholdControls] = useState<ThresholdControls>(
     defaultThresholdControls,
   );
@@ -75,7 +83,7 @@ function App() {
   const [zoneCount, setZoneCount] = useState<ZoneCount>(7);
   const [paceUnit, setPaceUnit] = useState<PaceUnit>("minPerKm");
   const [distanceUnit, setDistanceUnit] = useState<DistanceUnit>("km");
-  const [activeTab, setActiveTab] = useState<TabId>("input");
+  const [activeTab, setActiveTab] = useState<TabId>(showExample ? "charts" : "input");
   const [language, setLanguage] = useState<Language>("nl");
   const [timeOverrides, setTimeOverrides] = useState<AnalysisTimeOverrides>(
     createEmptyTimeOverrides,
@@ -91,6 +99,7 @@ function App() {
         maxLactateTest,
         zoneCount,
         athleteInfo.maxHeartRate,
+        athleteInfo,
       ),
     [
       steps,
@@ -99,7 +108,7 @@ function App() {
       raceTimes,
       maxLactateTest,
       zoneCount,
-      athleteInfo.maxHeartRate,
+      athleteInfo,
     ],
   );
 
@@ -124,6 +133,14 @@ function App() {
           activeTab === "charts" ? "max-w-[96rem]" : "max-w-7xl"
         }`}
       >
+        {showExample && (
+          <div className="mb-3 flex items-center justify-between gap-3 text-sm text-sky-900">
+            <span>{language === "nl" ? "Voorbeeld met acht teststappen en een wedstrijd over 5 km" : "Example with eight stages and a 5 km race"}</span>
+            <a className="shrink-0 font-semibold underline" href={window.location.protocol === "file:" ? "?demo=0" : window.location.pathname} target="_blank" rel="noreferrer">
+              {language === "nl" ? "Nieuwe test" : "New test"}
+            </a>
+          </div>
+        )}
         <nav className="mx-auto mb-5 grid max-w-7xl grid-cols-4 gap-2 rounded-xl border border-slate-200 bg-white p-2 shadow-sm print:hidden sm:flex sm:overflow-x-auto">
           {tabs.map((tab) => {
             const Icon = tab.icon;
@@ -161,6 +178,14 @@ function App() {
               raceTimes={raceTimes}
               onChange={setRaceTimes}
               language={language}
+              weeklyKm={athleteInfo.weeklyKm}
+              onWeeklyKmChange={(weeklyKm) => setAthleteInfo((current) => ({ ...current, weeklyKm }))}
+            />
+            <PerformancePanel
+              language={language}
+              athlete={athleteInfo}
+              onChange={setAthleteInfo}
+              profile={analysis.speedProfile}
             />
           </div>
         )}
@@ -203,7 +228,7 @@ function App() {
                 .find((target) => target.id === targetId)
                 ?.times.find(
                   (time) => time.distanceMeters === distanceMeters,
-                )?.[property];
+                );
               setTimeOverrides((current) =>
                 updateTargetOverride(
                   current,

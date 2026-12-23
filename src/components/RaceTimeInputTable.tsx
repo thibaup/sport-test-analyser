@@ -1,5 +1,5 @@
 import { Plus, Trash2 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { formatDuration, parseTimeToSeconds } from '../lib/conversions';
 import { t, type Language } from '../lib/i18n';
 import type { RaceTime } from '../types/lactate';
@@ -8,38 +8,23 @@ interface RaceTimeInputTableProps {
   raceTimes: RaceTime[];
   onChange: (raceTimes: RaceTime[]) => void;
   language: Language;
+  weeklyKm?: number;
+  onWeeklyKmChange: (value?: number) => void;
 }
 
-type RaceTimeDrafts = Record<string, string>;
-
-export function RaceTimeInputTable({ raceTimes, onChange, language }: RaceTimeInputTableProps) {
-  const [drafts, setDrafts] = useState<RaceTimeDrafts>({});
-
-  useEffect(() => {
-    const nextDrafts: RaceTimeDrafts = {};
-    raceTimes.forEach((raceTime) => {
-      nextDrafts[raceTime.id] = raceTime.timeSeconds ? formatDuration(raceTime.timeSeconds) : '';
-    });
-    setDrafts(nextDrafts);
-  }, [raceTimes]);
-
-  const addRaceTime = () => {
-    const previous = raceTimes[raceTimes.length - 1];
-    onChange([
-      ...raceTimes,
-      {
-        id: `race-${Date.now()}`,
-        distanceMeters: previous?.distanceMeters ?? 5000,
-      },
-    ]);
+export function RaceTimeInputTable({ raceTimes, onChange, language, weeklyKm, onWeeklyKmChange }: RaceTimeInputTableProps) {
+  const nl = language === 'nl';
+  const distances = [
+    [5000, '5 km'], [10000, '10 km'], [21097.5, nl ? 'Halve marathon' : 'Half marathon'], [42195, 'Marathon'],
+  ] as const;
+  const addRaceTime = (distanceMeters?: number) => {
+    onChange([...raceTimes, {
+      id: `race-${Date.now()}`,
+      distanceMeters: distanceMeters ?? raceTimes.at(-1)?.distanceMeters ?? 5000,
+    }]);
   };
-
   const updateRaceTime = (id: string, patch: Partial<RaceTime>) => {
-    onChange(raceTimes.map((raceTime) => (raceTime.id === id ? { ...raceTime, ...patch } : raceTime)));
-  };
-
-  const deleteRaceTime = (id: string) => {
-    onChange(raceTimes.filter((raceTime) => raceTime.id !== id));
+    onChange(raceTimes.map(race => race.id === id ? { ...race, ...patch } : race));
   };
 
   return (
@@ -49,147 +34,81 @@ export function RaceTimeInputTable({ raceTimes, onChange, language }: RaceTimeIn
           <p className="eyebrow">{t(language, 'raceTimesEyebrow')}</p>
           <h2>{t(language, 'raceTimesTitle')}</h2>
         </div>
-        <button className="primary-button" type="button" onClick={addRaceTime}>
-          <Plus size={16} aria-hidden="true" />
-          {t(language, 'addRaceTime')}
+        <button className="primary-button" onClick={() => addRaceTime()}>
+          <Plus size={16} aria-hidden="true" />{t(language, 'addRaceTime')}
         </button>
       </div>
-
-      <div className="space-y-3 md:hidden">
-        {raceTimes.length === 0 ? (
-          <p className="empty-state">{t(language, 'emptyRaceTimes')}</p>
-        ) : (
-          raceTimes.map((raceTime) => (
-            <article key={raceTime.id} className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-              <div className="mb-4 flex items-center justify-between gap-3">
-                <p className="text-sm font-semibold text-slate-900">{t(language, 'raceDistanceMeters')}</p>
-                <button
-                  type="button"
-                  className="icon-button text-rose-600 hover:bg-rose-50"
-                  onClick={() => deleteRaceTime(raceTime.id)}
-                  aria-label={t(language, 'clear')}
-                >
-                  <Trash2 size={16} aria-hidden="true" />
-                </button>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <label className="field-label">
-                  {t(language, 'raceDistanceMeters')}
-                  <input
-                    className="table-input"
-                    type="number"
-                    min="1"
-                    step="1"
-                    value={raceTime.distanceMeters ?? ''}
-                    onChange={(event) =>
-                      updateRaceTime(raceTime.id, {
-                        distanceMeters: event.target.value === '' ? undefined : Number(event.target.value),
-                      })
-                    }
-                  />
-                </label>
-                <label className="field-label">
-                  {t(language, 'raceTime')}
-                  <input
-                    className="table-input"
-                    value={drafts[raceTime.id] ?? ''}
-                    placeholder="MM:SS"
-                    onChange={(event) =>
-                      setDrafts((current) => ({
-                        ...current,
-                        [raceTime.id]: event.target.value,
-                      }))
-                    }
-                    onBlur={(event) => updateRaceTime(raceTime.id, { timeSeconds: parseTimeToSeconds(event.target.value) })}
-                  />
-                </label>
-                <label className="field-label col-span-2">
-                  {t(language, 'noteCol')}
-                  <input
-                    className="table-input"
-                    value={raceTime.note ?? ''}
-                    onChange={(event) => updateRaceTime(raceTime.id, { note: event.target.value })}
-                    placeholder={t(language, 'optional')}
-                  />
-                </label>
-              </div>
-            </article>
-          ))
-        )}
+      <div className="mb-4 flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p className="zone-label mb-2">{nl ? 'Afstand toevoegen' : 'Add a distance'}</p>
+          <div className="flex flex-wrap gap-2">
+            {distances.map(([distance, label]) => (
+              <button key={distance} className="secondary-button" onClick={() => addRaceTime(distance)}>
+                <Plus size={14} aria-hidden="true" />{label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <label className="field-label w-full sm:w-72">
+          {nl ? 'Gemiddeld per week (km)' : 'Typical weekly distance (km)'}
+          <input type="number" step="any" min="0" className="text-field" placeholder={t(language, 'optional')}
+            value={weeklyKm ?? ''} onChange={(event) => onWeeklyKmChange(
+              event.target.value === '' ? undefined : Number(event.target.value))} />
+        </label>
       </div>
-
-      <div className="hidden overflow-x-auto md:block">
-        <table className="data-table min-w-[640px]">
-          <thead>
-            <tr>
-              <th>{t(language, 'raceDistanceMeters')}</th>
-              <th>{t(language, 'raceTime')}</th>
-              <th>{t(language, 'noteCol')}</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            {raceTimes.length === 0 ? (
-              <tr>
-                <td colSpan={4} className="py-8 text-center text-sm text-slate-500">
-                  {t(language, 'emptyRaceTimes')}
-                </td>
-              </tr>
-            ) : (
-              raceTimes.map((raceTime) => (
-                <tr key={raceTime.id}>
-                  <td>
-                    <input
-                      className="table-input"
-                      type="number"
-                      min="1"
-                      step="1"
-                      value={raceTime.distanceMeters ?? ''}
-                      onChange={(event) =>
-                        updateRaceTime(raceTime.id, {
-                          distanceMeters: event.target.value === '' ? undefined : Number(event.target.value),
-                        })
-                      }
-                    />
-                  </td>
-                  <td>
-                    <input
-                      className="table-input"
-                      value={drafts[raceTime.id] ?? ''}
-                      placeholder="MM:SS"
-                      onChange={(event) =>
-                        setDrafts((current) => ({
-                          ...current,
-                          [raceTime.id]: event.target.value,
-                        }))
-                      }
-                      onBlur={(event) => updateRaceTime(raceTime.id, { timeSeconds: parseTimeToSeconds(event.target.value) })}
-                    />
-                  </td>
-                  <td>
-                    <input
-                      className="table-input min-w-72"
-                      value={raceTime.note ?? ''}
-                      onChange={(event) => updateRaceTime(raceTime.id, { note: event.target.value })}
-                      placeholder={t(language, 'optional')}
-                    />
-                  </td>
-                  <td>
-                    <button
-                      type="button"
-                      className="icon-button text-rose-600 hover:bg-rose-50"
-                      onClick={() => deleteRaceTime(raceTime.id)}
-                      aria-label={t(language, 'clear')}
-                    >
-                      <Trash2 size={16} aria-hidden="true" />
-                    </button>
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
+      <p className="mb-4 text-sm leading-5 text-slate-600">
+        {nl ? 'Gebruik recente wedstrijden op een gemiddeld parcours. Voor de marathon tellen 5 km, 10 km, 5 of 10 mijl en de halve marathon. Met je weekvolume gebruiken we één of twee wedstrijden.'
+          : 'Use recent races on an average course. The marathon estimate accepts 5 km, 10 km, 5 or 10 miles and half marathons. Weekly distance enables the one- or two-race model.'}
+      </p>
+      {raceTimes.length === 0 && <p className="empty-state">{t(language, 'emptyRaceTimes')}</p>}
+      <div className="space-y-3">
+        {raceTimes.map(race => (
+          <div key={race.id} className="grid grid-cols-2 items-start gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 md:grid-cols-[1fr_1fr_2fr_auto]">
+            <div className="min-w-0">
+              <label className="field-label">
+                {t(language, 'raceDistanceMeters')}
+                <input className="table-input" type="number" min="1" step="any"
+                  value={race.distanceMeters ?? ''}
+                  onChange={event => updateRaceTime(race.id, {
+                    distanceMeters: event.target.value === '' ? undefined : Number(event.target.value),
+                  })} />
+              </label>
+              {(race.distanceMeters === 21097 || race.distanceMeters === 21098) && (
+                <button className="mt-1 text-left text-xs font-semibold text-sky-700 underline"
+                  onClick={() => updateRaceTime(race.id, { distanceMeters: 21097.5 })}>
+                  {nl ? 'Gebruik halve marathon (21.097,5 m)' : 'Use half marathon (21,097.5 m)'}
+                </button>
+              )}
+            </div>
+            <label className="field-label">
+              {t(language, 'raceTime')}
+              <RaceTimeField seconds={race.timeSeconds} onCommit={timeSeconds => updateRaceTime(race.id, { timeSeconds })} />
+            </label>
+            <label className="field-label">
+              {t(language, 'noteCol')}
+              <input className="table-input" value={race.note ?? ''} placeholder={t(language, 'optional')}
+                onChange={event => updateRaceTime(race.id, { note: event.target.value })} />
+            </label>
+            <button className="icon-button mt-5 justify-self-end text-rose-600 hover:bg-rose-50"
+              onClick={() => onChange(raceTimes.filter(other => other.id !== race.id))}
+              aria-label={t(language, 'clear')}>
+              <Trash2 size={16} aria-hidden="true" />
+            </button>
+          </div>
+        ))}
       </div>
     </section>
   );
+}
+
+function RaceTimeField({ seconds, onCommit }: { seconds?: number; onCommit: (seconds?: number) => void }) {
+  const [draft, setDraft] = useState<string>();
+  const shown = seconds ? formatDuration(seconds) : '';
+  return <input className="table-input" placeholder="MM:SS" value={draft ?? shown}
+    onChange={event => setDraft(event.target.value)}
+    onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }}
+    onBlur={() => {
+      if (draft !== undefined && draft !== shown) onCommit(parseTimeToSeconds(draft));
+      setDraft(undefined);
+    }} />;
 }

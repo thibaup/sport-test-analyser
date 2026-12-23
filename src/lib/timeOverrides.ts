@@ -2,8 +2,9 @@ import type {
   AnalysisTimeOverrides,
   AppAnalysis,
   TargetTimeOverride,
+  TargetDistanceTime,
 } from "../types/lactate";
-import { round, speedToPaceSecondsPerKm } from "./conversions";
+import { parseTimeToSeconds, round, speedToPaceSecondsPerKm, targetWindowText } from "./conversions";
 
 export function createEmptyTimeOverrides(): AnalysisTimeOverrides {
   return { targetTimes: {}, raceEstimates: {} };
@@ -35,14 +36,14 @@ export function applyTimeOverrides(
           !matchesCalculatedTargetValue(
             "timeFromSeconds",
             override.timeFromSeconds,
-            time.timeFromSeconds,
+            time,
           );
         const hasToOverride =
           isPositive(override.timeToSeconds) &&
           !matchesCalculatedTargetValue(
             "timeToSeconds",
             override.timeToSeconds,
-            time.timeToSeconds,
+            time,
           );
         const hasRepetitionsFromOverride = isPositiveInteger(
           override.repetitionsFrom,
@@ -109,13 +110,13 @@ export function applyTimeOverrides(
         };
       });
       if (times.every((time, index) => time === target.times[index])) return target;
-      const minSpeed = Math.min(...times.map((time) => time.speedFromKmh));
-      const maxSpeed = Math.max(...times.map((time) => time.speedToKmh));
+      const minSpeed = Math.min(...times.map((time) => (time.distanceMeters / 1000 / time.timeToSeconds) * 3600));
+      const maxSpeed = Math.max(...times.map((time) => (time.distanceMeters / 1000 / time.timeFromSeconds) * 3600));
       return {
         ...target,
         times,
-        speedFromKmh: round(minSpeed, 1),
-        speedToKmh: round(maxSpeed, 1),
+        speedFromKmh: round(minSpeed, 2),
+        speedToKmh: round(maxSpeed, 2),
         paceFromSecondsPerKm: speedToPaceSecondsPerKm(maxSpeed) ?? 0,
         paceToSecondsPerKm: speedToPaceSecondsPerKm(minSpeed) ?? 0,
       };
@@ -163,7 +164,7 @@ export function updateTargetOverride(
   distanceMeters: number,
   property: keyof TargetTimeOverride,
   value: number | undefined,
-  calculatedValue?: number,
+  calculatedValue?: number | TargetDistanceTime,
 ): AnalysisTimeOverrides {
   const key = targetTimeOverrideKey(targetId, distanceMeters);
   const current = overrides.targetTimes[key] ?? {};
@@ -230,8 +231,15 @@ function isValidTargetOverride(
 function matchesCalculatedTargetValue(
   property: keyof TargetTimeOverride,
   value: number | undefined,
-  calculatedValue: number | undefined,
+  calculatedValue: number | TargetDistanceTime | undefined,
 ): boolean {
+  if (typeof calculatedValue === "object") {
+    if (property === "timeFromSeconds" || property === "timeToSeconds") {
+      const shown = targetWindowText(calculatedValue)[property === "timeFromSeconds" ? 0 : 1];
+      return value === calculatedValue[property] || value === parseTimeToSeconds(shown);
+    }
+    calculatedValue = calculatedValue[property];
+  }
   if (!Number.isFinite(value) || !Number.isFinite(calculatedValue)) return false;
   if (property.endsWith("Seconds")) {
     return matchesDisplayedSeconds(value, calculatedValue);

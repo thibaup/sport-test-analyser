@@ -1,5 +1,5 @@
 import { formatPace } from '../lib/conversions';
-import { t, type Language } from '../lib/i18n';
+import { raceMethodLabel, raceLabel, t, type Language } from '../lib/i18n';
 import type { AppAnalysis, PaceUnit } from '../types/lactate';
 import { EditableDuration } from './EditableDuration';
 
@@ -36,21 +36,22 @@ export function RaceEstimates({
             : t(language, 'raceEstimateNote')}
       </p>
       {analysis.raceEstimates.length === 0 ? (
-        <p className="empty-state">{t(language, 'targetsNeedData')}</p>
+        <p className="empty-state">{language === 'nl' ? 'Voer een wedstrijdtijd of een volledige lactaattest in.' : 'Enter a race result or a complete lactate test.'}</p>
       ) : (
         <>
           <div className="mt-4 space-y-3 md:hidden">
             {analysis.raceEstimates.map((estimate) => (
-              <article key={estimate.distanceLabel} className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+              <article key={raceLabel(estimate, language)} className="rounded-xl border border-slate-200 bg-slate-50 p-4">
                 <div className="flex items-start justify-between gap-3">
                   <div>
-                    <p className="text-base font-semibold text-slate-950">{estimate.distanceLabel}</p>
+                    <p className="text-base font-semibold text-slate-950">{raceLabel(estimate, language)}</p>
+                    <p className="mt-1 text-xs font-medium text-sky-800">{raceMethodLabel(estimate, language)}</p>
                     <p className="mt-1 text-sm text-slate-600">{formatPace(estimate.estimatedPaceSecondsPerKm, paceUnit)}</p>
                   </div>
                   <EditableDuration
                     seconds={estimate.estimatedTimeSeconds}
                     isCustom={estimate.timeOverridden}
-                    label={`${estimate.distanceLabel} ${t(language, 'estimatedTime')}`}
+                    label={`${raceLabel(estimate, language)} ${t(language, 'estimatedTime')}`}
                     language={language}
                     testId={`race-time-mobile-${estimate.distanceMeters}`}
                     onChange={(seconds) =>
@@ -69,17 +70,18 @@ export function RaceEstimates({
                   <th>{t(language, 'distance')}</th>
                   <th>{t(language, 'estimatedTime')}</th>
                   <th>{t(language, 'estimatedPace')}</th>
+                  <th>{t(language, 'method')}</th>
                 </tr>
               </thead>
               <tbody>
                 {analysis.raceEstimates.map((estimate) => (
-                  <tr key={estimate.distanceLabel}>
-                    <td className="font-semibold text-slate-950">{estimate.distanceLabel}</td>
+                  <tr key={raceLabel(estimate, language)}>
+                    <td className="font-semibold text-slate-950">{raceLabel(estimate, language)}</td>
                     <td>
                       <EditableDuration
                         seconds={estimate.estimatedTimeSeconds}
                         isCustom={estimate.timeOverridden}
-                        label={`${estimate.distanceLabel} ${t(language, 'estimatedTime')}`}
+                        label={`${raceLabel(estimate, language)} ${t(language, 'estimatedTime')}`}
                         language={language}
                         testId={`race-time-desktop-${estimate.distanceMeters}`}
                         onChange={(seconds) =>
@@ -88,6 +90,7 @@ export function RaceEstimates({
                       />
                     </td>
                     <td>{formatPace(estimate.estimatedPaceSecondsPerKm, paceUnit)}</td>
+                    <td className="text-xs font-medium">{raceMethodLabel(estimate, language)}</td>
                   </tr>
                 ))}
               </tbody>

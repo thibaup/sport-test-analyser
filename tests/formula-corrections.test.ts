@@ -4,7 +4,7 @@ import { analyzeTest } from '../src/lib/analysisEngine';
 import { parseTimeToSeconds } from '../src/lib/conversions';
 import { toValidPoints } from '../src/lib/curveFitting';
 import { calculateBaselineLactate, calculateReferenceLt1, calculateReferenceLt2, toReferenceDataPoints } from '../src/lib/referenceThresholds';
-import { estimateRiegelPerformances, estimateRiegelTimeForDistance } from '../src/lib/raceCalculations';
+import { calculateRiegelBlendWeight, estimateRiegelPerformances, estimateRiegelTimeForDistance } from '../src/lib/raceCalculations';
 import { solveDanielsRaceSpeed } from '../src/lib/targetPaces';
 import { applyTimeOverrides, createEmptyTimeOverrides } from '../src/lib/timeOverrides';
 import { estimateVvo2Speed, generateTrainingZones } from '../src/lib/trainingZones';
@@ -21,27 +21,32 @@ function row(analysis: ReturnType<typeof demo>, category: string, distance: numb
 }
 
 describe('bundled example calibration', () => {
-  it.each([false, true])('preserves thresholds, seven zones and ordinary targets with race input=%s', (races) => {
+  it.each([false, true])('calculates exact Dmax, seven zones and bounded targets with race input=%s', (races) => {
     const a = demo(races);
     expect(a.selectedThresholds.aerobic?.speedKmh).toBe(14.76);
-    expect(a.selectedThresholds.anaerobic?.speedKmh).toBe(15.74);
+    expect(a.selectedThresholds.anaerobic?.speedKmh).toBe(15.73);
     expect(a.selectedThresholds.aerobic?.heartRate).toBe(190);
     expect(a.selectedThresholds.anaerobic?.heartRate).toBe(194);
     expect(a.maxLactate.value).toBe(12);
     expect(a.zones.map((zone) => [zone.speedFromKmh, zone.speedToKmh])).toEqual([
-      [9.6, 11.8], [11.8, 14], [14, 15.3], [15.3, 15.7], [15.7, 16.2], [16.2, 18.9], [18.9, undefined],
+      [9.6, 11.8], [11.8, 14], [14, 15.2], [15.2, 15.7], [15.7, 16.2], [16.2, 18.9], [18.9, undefined],
     ]);
     const easy = row(a, 'easy-intervals', 1000);
-    expect(easy.timeFromSeconds).toBeCloseTo(241.48756339048535, 8);
+    expect(easy.timeFromSeconds).toBeCloseTo(3600 / 14.76, 8);
     expect(easy.timeToSeconds).toBeCloseTo(256.73940949935815, 8);
     expect([easy.repetitionsFrom, easy.repetitionsTo, easy.recoverySeconds]).toEqual([4, 7, 80]);
-    expect(row(a, 'threshold', 1000).timeFromSeconds).toBeCloseTo(220.98226617313958, 8);
-    expect(row(a, 'vo2max', 400).timeFromSeconds).toBeCloseTo(75.33816548651667, 8);
-    expect(row(a, 'sprint', 200).timeFromSeconds).toBeCloseTo(races ? 32.05161044826716 : 32.84828448484449, 8);
+    expect(row(a, 'threshold', 1000).timeFromSeconds).toBeCloseTo(3600 / (15.73 * 1.035), 8);
+    expect(row(a, 'vo2max', 400).timeFromSeconds).toBeCloseTo(75.3809226746475, 8);
+    const allOut200 = races
+      ? 1080 * (1500 / 5000) ** 1.101 * (800 / 1500) ** 1.145 * (400 / 800) ** 1.14 * (200 / 400) ** 1.113
+      : 360 / (17.62 * 1.45) * 2 ** 1.041;
+    expect(row(a, 'sprint', 200).timeFromSeconds).toBeCloseTo(allOut200 / 0.95, 8);
     const raceSeconds = a.raceEstimates.filter((race) => [5000, 10000, 42195].includes(race.distanceMeters))
       .map((race) => race.estimatedTimeSeconds);
-    const expected = races ? [1080, 2275.5467100530936, 10860.919785306842]
-      : [1083.965144498576, 2298.6597536602962, 11092.757306226174];
+    const weight = calculateRiegelBlendWeight(10000, [{ distanceMeters: 5000, timeSeconds: 1080 }]);
+    const blended10k = 1080 * 2 ** 1.058 * weight + 2300.121075817741 * (1 - weight);
+    const expected = races ? [1080, blended10k, 1080 * (42195 / 5000) ** 1.10817]
+      : [1084.654251392726, 2300.121075817741, 11099.809281627462];
     raceSeconds.forEach((seconds, index) => expect(seconds).toBeCloseTo(expected[index], 8));
   });
 });
@@ -83,7 +88,10 @@ describe('threshold validity and repeated measurements', () => {
     expect(calculateReferenceLt2(points, 'stegmann')).toBeUndefined();
   });
   it('does not average an entirely rising test as its initial baseline', () => {
-    expect(calculateBaselineLactate(toReferenceDataPoints(toValidPoints(steps([1, 1.2, 1.4, 1.6, 1.8, 2]))))).toBeNull();
+    const baseline = (values: number[]) => calculateBaselineLactate(toReferenceDataPoints(toValidPoints(steps(values))));
+    // The rise reaches 0.4 mmol/L at the third stage, so only the first two stages count.
+    expect(baseline([1, 1.2, 1.4, 1.6, 1.8, 2])).toBeCloseTo(1.1, 10);
+    expect(baseline([1, 1.5, 2, 2.5, 3, 3.5])).toBeNull();
   });
   it('rejects negative lactate and nonpositive pace as usable measurements', () => {
     expect(toValidPoints([{ id: 'negative', step: 1, speedKmh: 10, lactate: -1 },

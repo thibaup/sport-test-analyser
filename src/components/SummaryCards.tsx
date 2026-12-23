@@ -1,5 +1,6 @@
 import { Activity, Gauge, HeartPulse, ShieldCheck, Timer, TrendingUp } from 'lucide-react';
 import { formatPace, formatSpeed, round } from '../lib/conversions';
+import { SpeedResults } from './PerformancePanel';
 import { t, type Language } from '../lib/i18n';
 import type { AppAnalysis, PaceUnit, SummaryMetric } from '../types/lactate';
 
@@ -22,7 +23,7 @@ export function SummaryCards({ analysis, paceUnit, language }: SummaryCardsProps
   const metrics: SummaryMetric[] = [
     {
       label: t(language, 'aerobicSpeed'),
-      value: formatSpeed(aerobic?.speedKmh),
+      value: aerobic?.speedKmh ? `${aerobic.speedKmh.toFixed(2)} km/h` : '-',
       detail: aerobic?.paceSecondsPerKm ? formatPace(aerobic.paceSecondsPerKm, paceUnit) : aerobic?.insufficientReason,
       tone: aerobic?.speedKmh ? 'good' : 'warning',
     },
@@ -33,7 +34,7 @@ export function SummaryCards({ analysis, paceUnit, language }: SummaryCardsProps
     },
     {
       label: t(language, 'anaerobicSpeed'),
-      value: formatSpeed(anaerobic?.speedKmh),
+      value: anaerobic?.speedKmh ? `${anaerobic.speedKmh.toFixed(2)} km/h` : '-',
       detail: anaerobic?.paceSecondsPerKm ? formatPace(anaerobic.paceSecondsPerKm, paceUnit) : anaerobic?.insufficientReason,
       tone: anaerobic?.speedKmh ? 'good' : 'warning',
     },
@@ -99,6 +100,14 @@ export function SummaryCards({ analysis, paceUnit, language }: SummaryCardsProps
           );
         })}
       </div>
+      {analysis.eightMinuteMarker && (
+        <div className="mt-4 rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-950">
+          {language === 'nl' ? 'Stappen van 8 min · baseline + 1,0 mmol/L' : '8-minute stages · baseline + 1.0 mmol/L'}
+          <b className="ml-3">{analysis.eightMinuteMarker.intensity.toFixed(2)} km/h</b>
+          <span className="ml-3">{formatPace(3600 / analysis.eightMinuteMarker.intensity, paceUnit)}</span>
+        </div>
+      )}
+      <SpeedResults profile={analysis.speedProfile} language={language} />
     </section>
   );
 }

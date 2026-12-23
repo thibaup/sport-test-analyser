@@ -26,6 +26,7 @@ interface ReferenceCurve {
 }
 
 const DEFAULT_CURVE_TYPE = 'poly3';
+const RISE_TOLERANCE = 1e-10;
 
 export function toReferenceDataPoints(points: ValidTestPoint[]): ReferenceDataPoint[] {
   const groups = new Map<number, { lactateSum: number; count: number; hrSum: number; hrCount: number }>();
@@ -81,6 +82,7 @@ export function calculateReferenceLt2(
     if (method === 'fixed_4') return obla(dataPoints, 4, curve, findInitialNadirIntensity(dataPoints));
     if (method === 'dmax') return dmax(dataPoints, curve);
     if (method === 'dmax_modified') return dmaxModified(dataPoints, curve, lt1);
+    if (method === 'dmax_first_rise') return dmaxFirstRise(dataPoints, curve);
     if (method === 'tangent51') return tangent51(dataPoints, curve);
     if (method === 'stegmann') return stegmann(dataPoints, curve);
   } catch {
@@ -93,19 +95,26 @@ export function calculateReferenceLt2(
 export function calculateBaselineLactate(dataPoints: ReferenceDataPoint[]): number | null {
   if (!dataPoints.length) return null;
   const sorted = dataPoints.slice().sort((a, b) => a.intensity - b.intensity);
-  let firstRiseIndex = -1;
-  for (let index = 1; index < sorted.length; index += 1) {
-    if (sorted[index].lactate - sorted[index - 1].lactate >= 0.4) {
-      firstRiseIndex = index;
-      break;
-    }
-  }
+  const firstRiseIndex = findBaselineEndIndex(sorted, 0.4);
   // Require an initial block before the first qualifying rise; a nonflat test without one is unsupported.
   if (sorted.length < 2) return null;
   if (firstRiseIndex < 0 && sorted.some((point) => point.lactate !== sorted[0].lactate)) return null;
   if (firstRiseIndex === 1) return null;
   const baselinePoints = firstRiseIndex > 0 ? sorted.slice(0, firstRiseIndex) : sorted;
   return baselinePoints.reduce((sum, point) => sum + point.lactate, 0) / baselinePoints.length;
+}
+
+export function calculateBaselinePlusOne(points: ValidTestPoint[]): ReferenceThreshold | undefined {
+  const dataPoints = toReferenceDataPoints(points);
+  if (dataPoints.length < 2) return undefined;
+  try {
+    const baseline = calculateBaselineLactate(dataPoints);
+    if (baseline == null) return undefined;
+    const curve = createCurve(dataPoints, DEFAULT_CURVE_TYPE);
+    return obla(dataPoints, baseline + 1.0, curve, findInitialNadirIntensity(dataPoints));
+  } catch {
+    return undefined;
+  }
 }
 
 export function sampleReferenceCurve(points: ValidTestPoint[], count = 160): CurvePoint[] {
@@ -134,6 +143,7 @@ export function referenceMethodName(type: ThresholdType, method: Lt1MethodId | L
     manual_lt2: 'Manual LT2',
     dmax: 'D-Max',
     dmax_modified: 'D-Max from selected LT1',
+    dmax_first_rise: 'Classic modified D-Max',
     tangent51: 'Tangent 51',
     stegmann: 'Polynomial inflection',
     fixed_4: '4.0 mmol/L',
@@ -152,6 +162,7 @@ export function referenceFormula(method: Lt1MethodId | Lt2MethodId): string {
     manual_lt2: 'Manual speed selected on the lactate chart',
     dmax: 'Maximum perpendicular distance from polynomial curve to the first-to-last lactate line',
     dmax_modified: 'Maximum perpendicular distance from polynomial curve to the LT1-to-final lactate line',
+    dmax_first_rise: 'Maximum perpendicular distance from polynomial curve to the line from the measured point before the first rise greater than 0.4 mmol/L to the final measurement',
     tangent51: 'Polynomial curve point where the tangent slope equals tan(51 degrees)',
     stegmann: 'Polynomial curve inflection point',
     fixed_4: 'Polynomial curve crossing at 4.0 mmol/L after the initial lactate nadir',
@@ -205,26 +216,31 @@ function obla(
   };
 }
 
+/**
+ * Index of the stage that ends the baseline block, or -1 without a rise.
+ * Normally the first stage at least `rise` above the previous one. If that finds no block (lactate creeps up
+ * in small steps, or only the second stage jumps), use the first stage from which lactate stays at least
+ * `rise` above the lowest value before it. A rise that lasts from the second stage on still returns 1.
+ */
+function findBaselineEndIndex(sorted: ReferenceDataPoint[], rise: number): number {
+  const stepIndex = sorted.findIndex((point, index) =>
+    index > 0 && point.lactate - sorted[index - 1].lactate + RISE_TOLERANCE >= rise);
+  if (stepIndex > 1) return stepIndex;
+  let lowest = sorted[0]?.lactate ?? 0;
+  for (let index = 1; index < sorted.length; index += 1) {
+    const level = lowest + rise - RISE_TOLERANCE;
+    if (sorted.slice(index).every((point) => point.lactate >= level)) return index;
+    lowest = Math.min(lowest, sorted[index].lactate);
+  }
+  return stepIndex;
+}
+
 function findInitialNadirIntensity(dataPoints: ReferenceDataPoint[], rise = 0.4): number {
   const sorted = dataPoints.slice().sort((a, b) => a.intensity - b.intensity);
   if (sorted.length === 0) return 0;
-  let firstRiseIndex = -1;
-  for (let index = 1; index < sorted.length; index += 1) {
-    if (sorted[index].lactate - sorted[index - 1].lactate >= rise) {
-      firstRiseIndex = index;
-      break;
-    }
-  }
+  const firstRiseIndex = findBaselineEndIndex(sorted, rise);
   const candidates = firstRiseIndex > 0 ? sorted.slice(0, firstRiseIndex) : sorted;
   return candidates.reduce((best, point) => (point.lactate < best.lactate ? point : best), candidates[0]).intensity;
-}
-
-function hasDmaxCurvature(curve: ReferenceCurve, min: number, max: number): boolean {
-  if (curve.degree < 2 || !(max > min)) return false;
-  const samples = curve.generatePoints(min, max, 200);
-  const start = samples[0];
-  const end = samples[samples.length - 1];
-  return samples.some((point) => perpendicularDistance(point, start, end) > 1e-8);
 }
 
 function dmax(dataPoints: ReferenceDataPoint[], curve: ReferenceCurve): ReferenceThreshold {
@@ -234,23 +250,7 @@ function dmax(dataPoints: ReferenceDataPoint[], curve: ReferenceCurve): Referenc
   const max = sorted[sorted.length - 1].intensity;
   const lineStart = { x: min, y: sorted[0].lactate };
   const lineEnd = { x: max, y: sorted[sorted.length - 1].lactate };
-  if (!hasDmaxCurvature(curve, min, max)) throw new Error('D-Max curvature unavailable');
-  const curvePoints = curve.generatePoints(min, max, 200);
-  let maxDistance = 0;
-  let maxPoint = curvePoints[0];
-  for (const point of curvePoints) {
-    const distance = perpendicularDistance(point, lineStart, lineEnd);
-    if (distance > maxDistance) {
-      maxDistance = distance;
-      maxPoint = point;
-    }
-  }
-  if (maxDistance <= 1e-8 || maxPoint.x <= min || maxPoint.x >= max) throw new Error('No interior D-Max');
-  return {
-    intensity: Math.round(100 * maxPoint.x) / 100,
-    lactate: Math.round(100 * maxPoint.y) / 100,
-    heartRate: interpolateHeartRate(maxPoint.x, dataPoints),
-  };
+  return exactDmax(dataPoints, curve, lineStart, lineEnd, min, max);
 }
 
 function dmaxModified(dataPoints: ReferenceDataPoint[], curve: ReferenceCurve, lt1?: ReferenceThreshold): ReferenceThreshold {
@@ -265,18 +265,56 @@ function dmaxModified(dataPoints: ReferenceDataPoint[], curve: ReferenceCurve, l
   const max = sorted[sorted.length - 1].intensity;
   const lineStart = { x: min, y: start.lactate };
   const lineEnd = { x: max, y: sorted[sorted.length - 1].lactate };
-  if (!hasDmaxCurvature(curve, min, max)) throw new Error('D-Max curvature unavailable');
-  const candidatePoints = curve.generatePoints(min, max, 200);
-  let maxDistance = 0;
-  let maxPoint = candidatePoints[0];
-  for (const point of candidatePoints) {
-    const distance = perpendicularDistance(point, lineStart, lineEnd);
-    if (distance > maxDistance) {
-      maxDistance = distance;
-      maxPoint = point;
+  return exactDmax(dataPoints, curve, lineStart, lineEnd, min, max);
+}
+
+function dmaxFirstRise(dataPoints: ReferenceDataPoint[], curve: ReferenceCurve): ReferenceThreshold {
+  if (dataPoints.length < 4) throw new Error('At least 4 data points are needed for D-Max analysis');
+  const sorted = dataPoints.slice().sort((a, b) => a.intensity - b.intensity);
+  let riseIndex = -1;
+  for (let index = 1; index < sorted.length; index += 1) {
+    if (sorted[index].lactate - sorted[index - 1].lactate > 0.4 + RISE_TOLERANCE) {
+      riseIndex = index;
+      break;
     }
   }
-  if (maxDistance <= 1e-8 || maxPoint.x <= min || maxPoint.x >= max) throw new Error('No interior D-Max');
+  if (riseIndex < 1) throw new Error('No first rise above 0.4 mmol/L');
+  const start = sorted[riseIndex - 1];
+  const end = sorted[sorted.length - 1];
+  return exactDmax(dataPoints, curve, { x: start.intensity, y: start.lactate }, { x: end.intensity, y: end.lactate }, start.intensity, end.intensity);
+}
+
+function exactDmax(
+  dataPoints: ReferenceDataPoint[], curve: ReferenceCurve,
+  lineStart: { x: number; y: number }, lineEnd: { x: number; y: number }, min: number, max: number,
+): ReferenceThreshold {
+  if (!hasPolynomialCurvature(curve) || !(max > min) || !curve.coefficients?.length) throw new Error('D-Max curvature unavailable');
+  const dx = lineEnd.x - lineStart.x;
+  const dy = lineEnd.y - lineStart.y;
+  const slope = dy / dx;
+  const coefficients = curve.coefficients;
+  // The fitted polynomial uses u=(speed-minTested)/testRange; solve f'(speed)=chord slope.
+  const testRange = dataPoints[dataPoints.length - 1].intensity - dataPoints[0].intensity;
+  if (!(testRange > 0)) throw new Error('D-Max range unavailable');
+  const derivative = coefficients.slice(1).map((coefficient, index) => coefficient * (index + 1));
+  derivative[0] = (derivative[0] ?? 0) - slope * testRange;
+  const roots = realPolynomialRootsAtMostQuadratic(derivative);
+  const candidates = [min, max, ...roots.map((u) => dataPoints[0].intensity + u * testRange).filter((x) => x > min && x < max)];
+  const pointAt = (x: number) => ({ x, y: curve.evaluate(x) });
+  const residual = (x: number) => {
+    const point = pointAt(x);
+    return point.y - (lineStart.y + slope * (x - lineStart.x));
+  };
+  const maxResidual = Math.max(...candidates.map((x) => Math.abs(residual(x))));
+  const scale = Math.max(1, ...coefficients.map(Math.abs), Math.abs(lineStart.y), Math.abs(lineEnd.y));
+  if (!Number.isFinite(maxResidual) || maxResidual <= 1e-10 * scale) throw new Error('D-Max curvature unavailable');
+  let maxPoint: { x: number; y: number } | undefined;
+  let maxDistance = -Infinity;
+  for (const x of candidates) {
+    const distance = Math.abs(residual(x)) * dx / Math.hypot(dx, dy);
+    if (distance > maxDistance) { maxDistance = distance; maxPoint = pointAt(x); }
+  }
+  if (!maxPoint || maxPoint.x <= min + 1e-10 || maxPoint.x >= max - 1e-10) throw new Error('No interior D-Max');
   return {
     intensity: Math.round(100 * maxPoint.x) / 100,
     lactate: Math.round(100 * maxPoint.y) / 100,
@@ -284,12 +322,33 @@ function dmaxModified(dataPoints: ReferenceDataPoint[], curve: ReferenceCurve, l
   };
 }
 
+function realPolynomialRootsAtMostQuadratic(coefficients: number[]): number[] {
+  const values = coefficients.slice();
+  while (values.length > 1 && Math.abs(values[values.length - 1]) <= 1e-12 * Math.max(1, ...values.map(Math.abs))) values.pop();
+  if (values.length <= 1) return [];
+  if (values.length === 2) return [-values[0] / values[1]].filter(Number.isFinite);
+  const [c, b, a] = values;
+  const discriminant = b * b - 4 * a * c;
+  const tolerance = 1e-12 * Math.max(1, b * b, Math.abs(4 * a * c));
+  if (discriminant < -tolerance) return [];
+  if (Math.abs(discriminant) <= tolerance) return [-b / (2 * a)].filter(Number.isFinite);
+  const root = Math.sqrt(discriminant);
+  const q = -0.5 * (b + Math.sign(b || 1) * root);
+  return [q / a, c / q].filter(Number.isFinite);
+}
+
+function hasPolynomialCurvature(curve: ReferenceCurve): boolean {
+  if (curve.degree < 2 || !curve.coefficients?.length) return false;
+  const scale = Math.max(1, ...curve.coefficients.map(Math.abs));
+  return curve.coefficients.slice(2).some((coefficient) => Math.abs(coefficient) > 1e-10 * scale);
+}
+
 function tangent51(dataPoints: ReferenceDataPoint[], curve: ReferenceCurve, angle = 51): ReferenceThreshold {
   if (dataPoints.length < 4) throw new Error('At least 4 data points are needed for Tangent 51 analysis');
   const sorted = dataPoints.slice().sort((a, b) => a.intensity - b.intensity);
   const min = sorted[0].intensity;
   const max = sorted[sorted.length - 1].intensity;
-  if (!hasDmaxCurvature(curve, min, max)) throw new Error('No identifiable tangent point');
+  if (!hasPolynomialCurvature(curve)) throw new Error('No identifiable tangent point');
   const slope = Math.tan((angle * Math.PI) / 180);
   const intensity = curve.findIntensityAtSlope(slope, min, max);
   if (intensity == null) throw new Error('Could not find tangent point');
@@ -306,7 +365,7 @@ function stegmann(dataPoints: ReferenceDataPoint[], curve: ReferenceCurve): Refe
   const sorted = dataPoints.slice().sort((a, b) => a.intensity - b.intensity);
   const min = sorted[0].intensity;
   const max = sorted[sorted.length - 1].intensity;
-  if (!hasDmaxCurvature(curve, min, max)) throw new Error('Inflection curvature unavailable');
+  if (curve.degree < 3 || !hasPolynomialCurvature(curve)) throw new Error('Inflection curvature unavailable');
   const point = curve.findInflection(min, max);
   if (point == null) throw new Error('No identifiable polynomial inflection');
   return {
@@ -650,18 +709,6 @@ function derivativeCoefficients(coefficients: number[]): number[] {
   return coefficients.slice(1).map((coefficient, index) => coefficient * (index + 1));
 }
 
-function perpendicularDistance(
-  point: { x: number; y: number },
-  lineStart: { x: number; y: number },
-  lineEnd: { x: number; y: number },
-): number {
-  const dx = lineEnd.x - lineStart.x;
-  const dy = lineEnd.y - lineStart.y;
-  const numerator = Math.abs(dy * point.x - dx * point.y + lineEnd.x * lineStart.y - lineEnd.y * lineStart.x);
-  const denominator = Math.sqrt(dx * dx + dy * dy);
-  return denominator === 0 ? 0 : numerator / denominator;
-}
-
 function interpolateHeartRate(intensity: number, dataPoints: ReferenceDataPoint[]): number | undefined {
   const sorted = dataPoints
     .filter((point) => Number.isFinite(point.heartRate))
@@ -689,7 +736,7 @@ function interpolateHeartRate(intensity: number, dataPoints: ReferenceDataPoint[
 function findFirstRisePoint(dataPoints: ReferenceDataPoint[], rise = 0.4): ReferenceDataPoint {
   const sorted = dataPoints.slice().sort((a, b) => a.intensity - b.intensity);
   for (let index = 1; index < sorted.length; index += 1) {
-    if (sorted[index].lactate - sorted[index - 1].lactate >= rise) return sorted[index];
+    if (sorted[index].lactate - sorted[index - 1].lactate + RISE_TOLERANCE >= rise) return sorted[index];
   }
   return sorted[0];
 }

@@ -27,7 +27,7 @@ interface MethodDefinition {
 }
 
 export const lt1MethodOptions: Lt1MethodId[] = ['fixed_2', 'baseline', 'baseline_plus_04', 'baseline_plus', 'manual_lt1'];
-export const lt2MethodOptions: Lt2MethodId[] = ['dmax_modified', 'manual_lt2'];
+export const lt2MethodOptions: Lt2MethodId[] = ['dmax_modified', 'dmax_first_rise', 'manual_lt2'];
 
 export const thresholdMethodDefinitions: MethodDefinition[] = [
   {
@@ -38,7 +38,7 @@ export const thresholdMethodDefinitions: MethodDefinition[] = [
   {
     id: 'baseline',
     name: 'LT1 baseline',
-    explanation: 'Uses the mean lactate before the first 0.4 mmol/L rise, crossed after the initial lactate nadir.',
+    explanation: 'Uses the mean lactate before the first 0.4 mmol/L rise, crossed after the initial lactate nadir. If no single step rises that much, or only the second stage jumps, the rise must last through all later stages.',
   },
   {
     id: 'baseline_plus_04',
@@ -59,6 +59,11 @@ export const thresholdMethodDefinitions: MethodDefinition[] = [
     id: 'dmax_modified',
     name: 'LT2 D-Max from selected LT1',
     explanation: 'Uses the maximum distance from the polynomial curve to the LT1-to-final lactate line.',
+  },
+  {
+    id: 'dmax_first_rise',
+    name: 'LT2 classic modified D-Max',
+    explanation: 'Uses the maximum distance from the polynomial curve to the line from the measured point immediately before the first rise greater than 0.4 mmol/L to the final measurement.',
   },
   {
     id: 'tangent51',
@@ -178,6 +183,9 @@ function estimatePair(
     } else if (aerobicMethod === 'manual_lt1') {
       aerobicReference = undefined;
       aerobicValidationError = 'Manual LT1 must be slower than LT2.';
+    } else if (anaerobicMethod === 'dmax_first_rise') {
+      anaerobicReference = undefined;
+      anaerobicValidationError = 'First-rise D-Max did not fall above the selected LT1.';
     }
   }
 
@@ -300,6 +308,7 @@ function referenceExplanation(methodId: Lt1MethodId | Lt2MethodId): string {
     manual_lt2: 'The second threshold is set by the coach on the lactate curve.',
     dmax: 'The second threshold is the largest curve distance from the first-to-last lactate line.',
     dmax_modified: 'The second threshold is the largest curve distance from the LT1-to-final lactate line.',
+    dmax_first_rise: 'The second threshold is the largest curve distance from the line from the measured point before the first rise above 0.4 mmol/L to the final measurement.',
     tangent51: 'The second threshold uses the 51-degree tangent method from the fitted lactate curve.',
     stegmann: 'The second threshold uses the inflection point of the fitted lactate curve.',
     fixed_4: 'The second threshold uses the post-nadir 4.0 mmol/L curve crossing.',

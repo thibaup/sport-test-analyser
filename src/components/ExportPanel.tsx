@@ -212,6 +212,10 @@ function toCsv(
       "",
       raceTime.note ?? "",
     ]),
+    ...analysis.raceEstimates.map(race => [
+      "race_estimate", "", race.distanceMeters / 1000, "", race.estimatedPaceSecondsPerKm, race.estimatedTimeSeconds,
+      "", "", "", race.timeOverridden ? "Manual edit" : race.method,
+    ]),
     ["zone_system", "", "", "", "", "", "", "", "", `${zoneCount} zones`],
     [
       "aerobic_threshold",
@@ -265,6 +269,8 @@ function buildSummary(
 
 function publicResults(analysis: AppAnalysis) {
   return {
+    speedProfile: analysis.speedProfile,
+    eightMinuteMarker: analysis.eightMinuteMarker,
     aerobicThreshold: stripThreshold(analysis.selectedThresholds.aerobic),
     anaerobicThreshold: stripThreshold(analysis.selectedThresholds.anaerobic),
     zones: analysis.zones.map((zone) => ({
@@ -288,6 +294,7 @@ function publicResults(analysis: AppAnalysis) {
       recovery: target.recovery,
       repetitions: target.repetitions,
       totalVolume: target.totalVolume,
+      excludedDistances: target.excludedDistances,
       times: target.times.map((time) => ({
         distanceMeters: time.distanceMeters,
         timeFromSeconds: time.timeFromSeconds,
@@ -311,6 +318,9 @@ function publicResults(analysis: AppAnalysis) {
       estimatedPaceSecondsPerKm: estimate.estimatedPaceSecondsPerKm,
       source: estimate.source,
       method: estimate.method,
+      predictionModel: estimate.predictionModel,
+      observed: estimate.observed,
+      timeOverridden: estimate.timeOverridden,
     })),
     maxLactate: analysis.maxLactate,
   };
@@ -322,6 +332,8 @@ function stripThreshold(
   if (!threshold) return undefined;
   return {
     type: threshold.type,
+    methodId: threshold.methodId,
+    method: threshold.methodName,
     speedKmh: threshold.speedKmh,
     paceSecondsPerKm: threshold.paceSecondsPerKm,
     lactate: threshold.lactate,

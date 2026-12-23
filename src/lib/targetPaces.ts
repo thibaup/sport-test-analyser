@@ -1,6 +1,7 @@
 import type {
   RaceEstimate,
   RaceTime,
+  SpeedProfile,
   TargetDistanceTime,
   TargetPaceCategory,
   TargetRecoveryType,
@@ -12,25 +13,20 @@ import { clamp, round, speedToPaceSecondsPerKm, timeForDistanceSeconds } from '.
 import {
   bestObservedRaceTime,
   calculateRiegelBlendWeight,
-  estimateRiegelPerformances,
+  estimateRaceOnlyPerformances,
   estimateRiegelTimeForDistance,
+  predictCurveTime,
   usableRaceTimes,
+  type UsableRaceTime,
 } from './raceCalculations';
 import { estimateVvo2Speed } from './trainingZones';
 
-type AnchorId = 'aerobic' | 'anaerobic' | 'vvo2' | 'maxTested' | 'sprintReserve';
+type AnchorId = 'aerobic' | 'anaerobic' | 'vvo2';
 
-type TargetCategoryConfig = {
+type CategoryBase = {
   id: string;
   name: string;
   purpose: string;
-  anchor: AnchorId;
-  intensityFrom: number;
-  intensityTo: number;
-  referenceDistanceMeters: number;
-  fatigueExponent: number;
-  correctionMin: number;
-  correctionMax: number;
   distancesMeters: number[];
   volumeFromMeters: number;
   volumeToMeters: number;
@@ -41,9 +37,32 @@ type TargetCategoryConfig = {
   recoveryBaseSeconds: number;
   recoveryPerMeter: number;
   recoveryTimeRatio?: number;
-  raceTimeFastFactor?: number;
-  raceTimeControlledFactor?: number;
 };
+
+/** Speed relative to a threshold or vVO2, corrected for the length of the repetition. */
+type AnchoredCategory = CategoryBase & {
+  anchor: AnchorId;
+  intensityFrom: number;
+  intensityTo: number;
+  referenceDistanceMeters: number;
+  fatigueExponent: number;
+  correctionMin: number;
+  correctionMax: number;
+};
+
+/** Speed as a fraction of the runner's all-out speed over the same distance. */
+type AllOutCategory = CategoryBase & { allOutFrom: number; allOutTo: number };
+
+type TargetCategoryConfig = AnchoredCategory | AllOutCategory;
+type SpeedRange = { fromKmh: number; toKmh: number; formula: string };
+
+/**
+ * All-out 100 m speed relative to vVO2max, used only without race results.
+ * Measured: median of 22 endurance runners (1.18-1.51; doi 10.3389/fphys.2026.1912310).
+ * Estimated from the lactate test: that estimate runs about 13% below a treadmill value, so its ratio is higher.
+ * Those runners gave 1.49-1.59; the race distance curve gives 1.39-1.47. 1.45 keeps the targets on the careful side.
+ */
+const hundredMeterRatio = { measured: 1.33, estimated: 1.45 };
 
 const targetCategories: TargetCategoryConfig[] = [
   {
@@ -135,13 +154,9 @@ const targetCategories: TargetCategoryConfig[] = [
     id: 'race-resistance',
     name: 'Race-specific resistance',
     purpose: 'Fast controlled reps above threshold for speed endurance, lactate tolerance, and finishing strength.',
-    anchor: 'sprintReserve',
-    intensityFrom: 0.86,
-    intensityTo: 0.94,
-    referenceDistanceMeters: 500,
-    fatigueExponent: 0.1,
-    correctionMin: 0.88,
-    correctionMax: 1.18,
+    // A coaching choice, not a fitted value: matches the earlier 1:12-1:17 for 400 m at a 5 km best of 18:00.
+    allOutFrom: 0.82,
+    allOutTo: 0.88,
     distancesMeters: [200, 300, 400, 500, 600],
     volumeFromMeters: 1400,
     volumeToMeters: 3000,
@@ -151,20 +166,13 @@ const targetCategories: TargetCategoryConfig[] = [
     recoveryType: 'walkJog',
     recoveryBaseSeconds: 120,
     recoveryPerMeter: 0.48,
-    raceTimeFastFactor: 0.97,
-    raceTimeControlledFactor: 1.04,
   },
   {
     id: 'sprint',
     name: 'Sprint / neuromuscular speed',
     purpose: 'Very fast, low-volume running for mechanics, stiffness, and recruitment. Full recovery matters more than volume.',
-    anchor: 'sprintReserve',
-    intensityFrom: 1.1,
-    intensityTo: 1.2,
-    referenceDistanceMeters: 120,
-    fatigueExponent: 0.12,
-    correctionMin: 0.84,
-    correctionMax: 1.2,
+    allOutFrom: 0.9,
+    allOutTo: 0.95,
     distancesMeters: [60, 80, 100, 120, 150, 200],
     volumeFromMeters: 360,
     volumeToMeters: 900,
@@ -174,8 +182,6 @@ const targetCategories: TargetCategoryConfig[] = [
     recoveryType: 'full',
     recoveryBaseSeconds: 120,
     recoveryPerMeter: 1.2,
-    raceTimeFastFactor: 0.9,
-    raceTimeControlledFactor: 0.95,
   },
 ];
 
@@ -191,6 +197,7 @@ export function generateTargetPaces(
   profile: ZoneProfile,
   raceTimes: RaceTime[] = [],
   lactateMaxOverride?: number,
+  profileSpeeds: SpeedProfile = {},
 ): TargetPaceCategory[] {
   const aerobic = thresholds.aerobic?.speedKmh;
   const anaerobic = thresholds.anaerobic?.speedKmh;
@@ -198,37 +205,41 @@ export function generateTargetPaces(
 
   const maxTested = Math.max(...points.map((point) => point.speedKmh));
   const maxLactate = lactateMaxOverride ?? Math.max(...points.map((point) => point.lactate));
-  const vvo2 = estimateVvo2Speed(anaerobic, maxTested, maxLactate);
-  const sprintReserve = estimateSprintReserveSpeed(aerobic, anaerobic, vvo2, maxTested, maxLactate);
+  const vvo2 = profileSpeeds.aerobicSpeedKmh ?? estimateVvo2Speed(anaerobic, maxTested, maxLactate);
+  const measuredTopSpeed = profileSpeeds.conflict ? undefined : profileSpeeds.sprintSpeedKmh;
+  const fallbackHundred = estimateAllOutHundred(vvo2, profileSpeeds.aerobicSpeedKmh !== undefined, measuredTopSpeed);
   const profileSetting = profileSettings[profile];
   const hasRaceEvidence = usableRaceTimes(raceTimes).length > 0;
 
+  const anchors: Record<AnchorId, number> = { aerobic, anaerobic, vvo2 };
+
   return targetCategories.map((category) => {
-    const anchor = selectAnchor(category.anchor, { aerobic, anaerobic, vvo2, maxTested, sprintReserve });
-    const intensityFrom = Math.max(0.1, category.intensityFrom + profileSetting.intensityShift);
-    const intensityTo = Math.max(intensityFrom + 0.02, category.intensityTo + profileSetting.intensityShift);
-    const baseSpeedFrom = anchor * intensityFrom;
-    const baseSpeedTo = anchor * intensityTo;
-    const raceBased = category.id === 'race-resistance' || category.id === 'sprint';
-    const times = category.distancesMeters.map((distance) => {
-      const observed = raceBased ? bestObservedRaceTime(raceTimes, distance) : undefined;
-      const raceSpecificTime = raceBased
-        ? observed ?? estimateRiegelTimeForDistance(raceTimes, distance)
-        : undefined;
-      return calculateDistanceRecommendation(
+    const allOut = isAllOutCategory(category);
+    const speedFloor = category.id === 'extensive' ? aerobic : 0;
+    const speedCeiling = category.id === 'easy-intervals' ? aerobic
+      : category.id === 'extensive' ? anaerobic
+      : allOut ? measuredTopSpeed ?? Infinity : Infinity;
+    const excludedDistances: number[] = [];
+    const times: TargetDistanceTime[] = [];
+    for (const distance of category.distancesMeters) {
+      const range = allOut
+        ? allOutSpeedRange(category, distance, raceTimes, fallbackHundred)
+        : anchoredSpeedRange(category, distance, anchors[category.anchor], profileSetting.intensityShift);
+      const time = calculateDistanceRecommendation(
         distance,
-        baseSpeedFrom,
-        baseSpeedTo,
+        range,
         category,
         profileSetting.volumeMultiplier,
-        raceSpecificTime,
-        observed !== undefined,
+        speedFloor,
+        speedCeiling,
       );
-    });
-    const minSpeed = Math.min(...times.map((time) => time.speedFromKmh));
-    const maxSpeed = Math.max(...times.map((time) => time.speedToKmh));
+      if (time) times.push(time);
+      else excludedDistances.push(distance);
+    }
+    const minSpeed = times.length ? Math.min(...times.map(time => speedFromTime(time.distanceMeters, time.timeToSeconds))) : 0;
+    const maxSpeed = times.length ? Math.max(...times.map(time => speedFromTime(time.distanceMeters, time.timeFromSeconds))) : 0;
     const warning =
-      (category.anchor === 'sprintReserve' || category.anchor === 'vvo2') && maxLactate < 6
+      (allOut ? !hasRaceEvidence : category.anchor === 'vvo2') && maxLactate < 6
         ? 'Fast targets need caution because the test may not have reached a high lactate endpoint.'
         : undefined;
 
@@ -236,79 +247,95 @@ export function generateTargetPaces(
       id: category.id,
       name: category.name,
       purpose: category.purpose,
-      speedFromKmh: round(minSpeed, 1),
-      speedToKmh: round(maxSpeed, 1),
+      speedFromKmh: round(minSpeed, 2),
+      speedToKmh: round(maxSpeed, 2),
       paceFromSecondsPerKm: speedToPaceSecondsPerKm(maxSpeed) ?? 0,
       paceToSecondsPerKm: speedToPaceSecondsPerKm(minSpeed) ?? 0,
       recovery: 'Distance-specific',
       repetitions: 'Distance-specific',
       totalVolume: 'Distance-specific',
-      formula: `${raceBased && hasRaceEvidence ? 'Fast target times: best same-distance observation, else median Riegel projection. Anchor fallback: ' : ''}Anchor ${category.anchor} x ${intensityFrom.toFixed(3)}-${intensityTo.toFixed(3)} x (distance/${category.referenceDistanceMeters}m)^-${category.fatigueExponent.toFixed(3)}`,
+      formula: allOut ? allOutFormula(category, hasRaceEvidence) : anchoredFormula(category, profileSetting.intensityShift),
       times,
+      excludedDistances: excludedDistances.length ? excludedDistances : undefined,
       warning,
     };
   });
 }
 
-function calculateDistanceRecommendation(
-  distanceMeters: number,
-  baseSpeedFromKmh: number,
-  baseSpeedToKmh: number,
-  category: TargetCategoryConfig,
-  volumeMultiplier: number,
-  raceSpecificTimeSeconds?: number,
-  isObservedAtDistance = false,
-): TargetDistanceTime {
-  if (raceSpecificTimeSeconds !== undefined) {
-    const fastFactor = category.raceTimeFastFactor ?? 0.97;
-    const controlledFactor = category.raceTimeControlledFactor ?? 1.04;
-    // Below 100%, a same-distance observed maximal speed must mean a
-    // fraction of race SPEED, not a faster-than-observed race TIME.
-    // Keep legacy time factors for cross-distance Riegel projections.
-    const timeWithFactor = (factor: number): number =>
-      isObservedAtDistance && factor < 1
-        ? raceSpecificTimeSeconds / factor
-        : raceSpecificTimeSeconds * factor;
-    const timeA = timeWithFactor(fastFactor);
-    const timeB = timeWithFactor(controlledFactor);
-    const fastTime = Math.min(timeA, timeB);
-    const controlledTime = Math.max(timeA, timeB);
-    const speedFrom = speedFromTime(distanceMeters, controlledTime);
-    const speedTo = speedFromTime(distanceMeters, fastTime);
-    const avgTime = (fastTime + controlledTime) / 2;
-    const reps = calculateRepetitions(distanceMeters, category, volumeMultiplier);
-    const recoverySeconds = roundToNearestFive(
-      category.recoveryBaseSeconds + distanceMeters * category.recoveryPerMeter + avgTime * (category.recoveryTimeRatio ?? 0),
-    );
+function isAllOutCategory(category: TargetCategoryConfig): category is AllOutCategory {
+  return 'allOutFrom' in category;
+}
 
-    return {
-      distanceMeters,
-      timeFromSeconds: fastTime,
-      timeToSeconds: controlledTime,
-      speedFromKmh: round(speedFrom, 2),
-      speedToKmh: round(speedTo, 2),
-      paceFromSecondsPerKm: speedToPaceSecondsPerKm(speedTo) ?? 0,
-      paceToSecondsPerKm: speedToPaceSecondsPerKm(speedFrom) ?? 0,
-      repetitionsFrom: reps.from,
-      repetitionsTo: reps.to,
-      recoverySeconds,
-      recoveryType: category.recoveryType,
-      totalVolumeMetersFrom: reps.from * distanceMeters,
-      totalVolumeMetersTo: reps.to * distanceMeters,
-      explanation: distanceUseExplanation(category.id, distanceMeters),
-      formula: isObservedAtDistance
-        ? `Observed best same-distance race: ${(fastFactor * 100).toFixed(0)}% and ${(controlledFactor * 100).toFixed(0)}% factors; below 100% = speed fraction (divide time), at/above 100% = time multiplier`
-        : `Riegel median race projection x ${(fastFactor * 100).toFixed(0)}-${(controlledFactor * 100).toFixed(0)}% time window`,
-    };
-  }
+function shiftedIntensity(category: AnchoredCategory, shift: number): { from: number; to: number } {
+  const from = Math.max(0.1, category.intensityFrom + shift);
+  return { from, to: Math.max(from + 0.02, category.intensityTo + shift) };
+}
 
+function anchoredFormula(category: AnchoredCategory, shift: number): string {
+  const { from, to } = shiftedIntensity(category, shift);
+  return `Anchor ${category.anchor} x ${from.toFixed(3)}-${to.toFixed(3)} x (distance/${category.referenceDistanceMeters}m)^-${category.fatigueExponent.toFixed(3)}`;
+}
+
+function allOutFormula(category: AllOutCategory, hasRaceEvidence: boolean): string {
+  const source = hasRaceEvidence
+    ? 'best same-distance result, else distance-specific Riegel with the nearest race weighted most'
+    : 'estimated from vVO2 because no race time was entered';
+  return `All-out speed at the distance x ${category.allOutFrom.toFixed(2)}-${category.allOutTo.toFixed(2)}. All-out speed: ${source}`;
+}
+
+function anchoredSpeedRange(category: AnchoredCategory, distanceMeters: number, anchorKmh: number, shift: number): SpeedRange {
+  const { from, to } = shiftedIntensity(category, shift);
   const correction = clamp(
     (distanceMeters / category.referenceDistanceMeters) ** -category.fatigueExponent,
     category.correctionMin,
     category.correctionMax,
   );
-  const speedFrom = Math.max(1, baseSpeedFromKmh * correction);
-  const speedTo = Math.max(speedFrom + 0.1, baseSpeedToKmh * correction);
+  const fromKmh = Math.max(1, anchorKmh * from * correction);
+  return {
+    fromKmh,
+    toKmh: Math.max(fromKmh + 0.1, anchorKmh * to * correction),
+    formula: `Speed = ${category.anchor} × intensity × ${correction.toFixed(4)}`,
+  };
+}
+
+function allOutSpeedRange(
+  category: AllOutCategory,
+  distanceMeters: number,
+  raceTimes: RaceTime[],
+  fallbackHundred: UsableRaceTime,
+): SpeedRange {
+  const observed = bestObservedRaceTime(raceTimes, distanceMeters);
+  const projected = observed ?? estimateRiegelTimeForDistance(raceTimes, distanceMeters);
+  const allOutKmh = speedFromTime(distanceMeters, projected ?? predictCurveTime(fallbackHundred, distanceMeters));
+  const source = observed !== undefined ? 'Observed best' : projected !== undefined ? 'Distance-specific Riegel' : 'All-out speed from vVO2';
+  return {
+    fromKmh: allOutKmh * category.allOutFrom,
+    toKmh: allOutKmh * category.allOutTo,
+    formula: `${source} × ${Math.round(category.allOutFrom * 100)}–${Math.round(category.allOutTo * 100)}% speed`,
+  };
+}
+
+/** Stand-in for a race result: an estimated all-out 100 m, never faster than a measured top speed. */
+function estimateAllOutHundred(vvo2Kmh: number, vvo2Measured: boolean, topSpeedKmh = Infinity): UsableRaceTime {
+  const speed = Math.min(vvo2Kmh * (vvo2Measured ? hundredMeterRatio.measured : hundredMeterRatio.estimated), topSpeedKmh);
+  return { distanceMeters: 100, timeSeconds: timeForDistanceSeconds(100, speed) };
+}
+
+function calculateDistanceRecommendation(
+  distanceMeters: number,
+  range: SpeedRange,
+  category: TargetCategoryConfig,
+  volumeMultiplier: number,
+  speedFloor = 0,
+  speedCeiling = Infinity,
+): TargetDistanceTime | undefined {
+  let { formula } = range;
+  // Apply bounds last. A disjoint range cannot produce a valid recommendation.
+  const speedFrom = Math.max(speedFloor, range.fromKmh);
+  const speedTo = Math.min(speedCeiling, range.toKmh);
+  if (!(speedTo >= speedFrom && speedFrom > 0) || !Number.isFinite(speedTo)) return undefined;
+  if (speedFloor > 0) formula += `, min ${speedFloor} km/h`;
+  if (Number.isFinite(speedCeiling)) formula += `, max ${speedCeiling} km/h`;
   const fastTime = timeForDistanceSeconds(distanceMeters, speedTo);
   const controlledTime = timeForDistanceSeconds(distanceMeters, speedFrom);
   const avgTime = (fastTime + controlledTime) / 2;
@@ -319,6 +346,8 @@ function calculateDistanceRecommendation(
 
   return {
     distanceMeters,
+    bounded: speedFloor > 0 || Number.isFinite(speedCeiling),
+    displayDecimals: category.id === 'sprint' ? 2 : undefined,
     timeFromSeconds: fastTime,
     timeToSeconds: controlledTime,
     speedFromKmh: round(speedFrom, 2),
@@ -332,7 +361,7 @@ function calculateDistanceRecommendation(
     totalVolumeMetersFrom: reps.from * distanceMeters,
     totalVolumeMetersTo: reps.to * distanceMeters,
     explanation: distanceUseExplanation(category.id, distanceMeters),
-    formula: `time = distance / (${category.anchor} anchor x intensity x ${(distanceMeters / category.referenceDistanceMeters).toFixed(2)}^-${category.fatigueExponent.toFixed(3)})`,
+    formula,
   };
 }
 
@@ -351,28 +380,6 @@ function calculateRepetitions(
   const rawTo = clamp(Math.floor(maxVolume / distanceMeters), from, category.maxReps);
   const to = Math.min(rawTo, from + category.maxRepSpread);
   return { from, to };
-}
-
-function selectAnchor(
-  anchor: AnchorId,
-  values: Record<AnchorId, number>,
-): number {
-  return values[anchor];
-}
-
-function estimateSprintReserveSpeed(
-  aerobic: number,
-  anaerobic: number,
-  vvo2: number,
-  maxTested: number,
-  maxLactate: number,
-): number {
-  const thresholdGap = Math.max(0.4, anaerobic - aerobic);
-  const endpointConfidence = clamp((maxLactate - 4) / 4, 0, 1);
-  const fromThresholdReserve = anaerobic + thresholdGap * (2.2 + endpointConfidence * 0.8);
-  const fromTestPeak = maxTested * (1.08 + endpointConfidence * 0.08);
-  const fromVvo2 = vvo2 * 1.08;
-  return round(Math.max(fromThresholdReserve, fromTestPeak, fromVvo2), 2);
 }
 
 function distanceUseExplanation(categoryId: string, distanceMeters: number): string {
@@ -415,15 +422,18 @@ export function estimateRacePerformances(
   points: ValidTestPoint[],
   raceTimes: RaceTime[] = [],
   lactateMaxOverride?: number,
+  weeklyKm?: number,
+  aerobicSpeedKmh?: number,
 ): RaceEstimate[] {
-  const riegelEstimates = estimateRiegelPerformances(raceTimes);
+  const raceEstimates = estimateRaceOnlyPerformances(raceTimes, weeklyKm);
   const lactateEstimates = estimateLactateRacePerformances(
     thresholds,
     points,
     lactateMaxOverride,
+    aerobicSpeedKmh,
   );
-  if (riegelEstimates.length === 0) return lactateEstimates;
-  if (lactateEstimates.length === 0) return riegelEstimates;
+  if (raceEstimates.length === 0) return lactateEstimates;
+  if (lactateEstimates.length === 0) return raceEstimates;
 
   const inputs = usableRaceTimes(raceTimes);
   const maxProvidedDistance = Math.max(
@@ -433,9 +443,10 @@ export function estimateRacePerformances(
     lactateEstimates.map((estimate) => [estimate.distanceMeters, estimate]),
   );
 
-  return riegelEstimates.map((riegelEstimate) => {
+  return raceEstimates.map((riegelEstimate) => {
     const lactateEstimate = lactateByDistance.get(riegelEstimate.distanceMeters);
     if (
+      riegelEstimate.predictionModel ||
       !lactateEstimate ||
       riegelEstimate.distanceMeters <= maxProvidedDistance
     ) {
@@ -473,13 +484,14 @@ function estimateLactateRacePerformances(
   thresholds: ThresholdPair,
   points: ValidTestPoint[],
   lactateMaxOverride?: number,
+  aerobicSpeedKmh?: number,
 ): RaceEstimate[] {
   const aerobic = thresholds.aerobic?.speedKmh;
   const anaerobic = thresholds.anaerobic?.speedKmh;
-  if (!aerobic || !anaerobic || points.length < 5) return [];
+  if (!aerobic || !anaerobic || anaerobic <= aerobic || points.length < 5) return [];
   const maxTested = Math.max(...points.map((point) => point.speedKmh));
   const maxLactate = lactateMaxOverride ?? Math.max(...points.map((point) => point.lactate));
-  const vvo2 = estimateVvo2Speed(anaerobic, maxTested, maxLactate);
+  const vvo2 = aerobicSpeedKmh ?? estimateVvo2Speed(anaerobic, maxTested, maxLactate);
   const vdot = oxygenCost((vvo2 * 1000) / 60);
   const enduranceScore = clamp((aerobic / anaerobic - 0.78) / 0.14, 0, 1);
 

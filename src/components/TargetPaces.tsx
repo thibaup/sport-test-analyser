@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { formatPace, round } from "../lib/conversions";
+import { formatPace, round, targetWindowText } from "../lib/conversions";
 import { localizeTarget, t, type Language } from "../lib/i18n";
 import type {
   AppAnalysis,
@@ -9,6 +9,7 @@ import type {
   TargetRecoveryType,
   TargetTimeOverride,
 } from "../types/lactate";
+import { SpeedResults } from "./PerformancePanel";
 import { EditableDuration } from "./EditableDuration";
 import { EditableNumber } from "./EditableNumber";
 
@@ -80,6 +81,14 @@ export function TargetPaces({
           </button>
         ))}
       </div>
+      {active.excludedDistances?.length && (
+        <p role="status" className="mt-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-950">
+          {language === "nl" ? "Geen tempo binnen de ingestelde grenzen voor " : "No pace within the speed limits for "}
+          {active.excludedDistances.map(d => d + " m").join(", ")}.
+        </p>
+      )}
+      {["sprint", "race-resistance", "vo2max"].includes(active.id) &&
+        <SpeedResults profile={analysis.speedProfile} language={language} />}
       <div className="mt-5 grid gap-4 lg:grid-cols-[0.85fr_1.8fr]">
         <article className="rounded-xl border border-slate-200 bg-slate-50 p-5">
           <h3 className="text-lg font-semibold text-slate-950">
@@ -113,6 +122,7 @@ export function TargetPaces({
                   <div className="mt-2 flex flex-wrap items-center gap-1.5 text-slate-400">
                     <EditableDuration
                       seconds={time.timeFromSeconds}
+                      displayValue={targetWindowText(time)[0]}
                       maxSeconds={time.timeToSeconds}
                       isCustom={time.timeFromOverridden}
                       label={`${active.name} ${time.distanceMeters} m ${t(language, "fastEnd")}`}
@@ -130,6 +140,7 @@ export function TargetPaces({
                     <span aria-hidden="true">-</span>
                     <EditableDuration
                       seconds={time.timeToSeconds}
+                      displayValue={targetWindowText(time)[1]}
                       minSeconds={time.timeFromSeconds}
                       isCustom={time.timeToOverridden}
                       label={`${active.name} ${time.distanceMeters} m ${t(language, "controlledEnd")}`}
@@ -222,6 +233,7 @@ export function TargetPaces({
                     <span className="inline-flex items-center gap-1.5 text-slate-400">
                       <EditableDuration
                         seconds={time.timeFromSeconds}
+                        displayValue={targetWindowText(time)[0]}
                         maxSeconds={time.timeToSeconds}
                         isCustom={time.timeFromOverridden}
                         label={`${active.name} ${time.distanceMeters} m ${t(language, "fastEnd")}`}
@@ -239,6 +251,7 @@ export function TargetPaces({
                       <span aria-hidden="true">-</span>
                       <EditableDuration
                         seconds={time.timeToSeconds}
+                        displayValue={targetWindowText(time)[1]}
                         minSeconds={time.timeFromSeconds}
                         isCustom={time.timeToOverridden}
                         label={`${active.name} ${time.distanceMeters} m ${t(language, "controlledEnd")}`}

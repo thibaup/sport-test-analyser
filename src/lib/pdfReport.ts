@@ -18,12 +18,13 @@ import type {
 import {
   convertDistanceToDisplay,
   formatDuration,
+  targetWindowText,
   formatPace,
   formatRange,
   round,
   speedToPaceSecondsPerKm,
 } from "./conversions";
-import { localizeTarget, localizeZone, type Language } from "./i18n";
+import { localizeTarget, localizeZone, raceLabel, raceMethodLabel, type Language } from "./i18n";
 import { sampleReferenceCurve } from "./referenceThresholds";
 
 interface PdfReportInput {
@@ -254,7 +255,14 @@ function drawProtocol(
   y: number,
 ): number {
   y = sectionTitle(doc, labels.protocol, y);
-  const protocol = input.athleteInfo.protocol || defaultProtocol(input);
+  const profile = input.analysis.speedProfile;
+  const protocol = [
+    input.athleteInfo.protocol || defaultProtocol(input),
+    input.athleteInfo.weeklyKm && input.athleteInfo.weeklyKm > 0 ? input.athleteInfo.weeklyKm + " km/week" : "",
+    profile.aerobicSpeedKmh ? "MAS " + profile.aerobicSpeedKmh + " km/h" : "",
+    profile.reserveKmh ? "ASR " + profile.reserveKmh + " km/h" : "",
+    profile.intervalSpeedKmh ? `15 s / 15 s (${profile.reservePercent}%) ${profile.intervalSpeedKmh} km/h` : "",
+  ].filter(Boolean).join("  |  ");
   const metaRows = [
     [
       labels.athlete,
@@ -942,6 +950,12 @@ function drawThresholdValues(
     ],
   ];
 
+  const marker = input.analysis.eightMinuteMarker;
+  if (marker) body.push([
+    "8 min / baseline + 1.0", formatNumber(marker.lactate, 2) + " mmol",
+    formatNumber(marker.intensity, 2) + " km/h", marker.heartRate?.toString() ?? labels.noValue,
+  ]);
+
   if (max.value !== undefined || max.speedKmh !== undefined) {
     body.push([
       labels.max,
@@ -1191,7 +1205,7 @@ function drawTargets(
         ],
         body: target.times.map((time) => [
           `${time.distanceMeters}m`,
-          `${formatDuration(time.timeFromSeconds)} - ${formatDuration(time.timeToSeconds)}`,
+          targetWindowText(time).join(" - "),
           `${formatPace(time.paceFromSecondsPerKm, paceUnit)} - ${formatPace(time.paceToSecondsPerKm, paceUnit)}`,
           formatTargetRecovery(
             time.recoverySeconds,
@@ -1241,7 +1255,7 @@ function drawRaceTimes(
   y = sectionTitle(doc, labels.raceTimes, y);
   return table(doc, {
     startY: y,
-    head: [[labels.distance, labels.duration, "Notitie"]],
+    head: [[labels.distance, labels.duration, input.language === "nl" ? "Notitie" : "Note"]],
     body: rows,
   });
 }
@@ -1261,18 +1275,21 @@ function drawRaceEstimates(
         labels.distance,
         labels.estimatedTime,
         labels.estimatedPace,
+        labels.method,
       ],
     ],
     body: input.analysis.raceEstimates.map((estimate) => [
-      estimate.distanceLabel,
+      raceLabel(estimate, input.language),
       formatDuration(estimate.estimatedTimeSeconds),
       formatPace(estimate.estimatedPaceSecondsPerKm, input.paceUnit),
+      raceMethodLabel(estimate, input.language),
     ]),
     styles: { fontSize: 7.5, cellPadding: 1.5 },
     columnStyles: {
-      0: { cellWidth: 54 },
-      1: { halign: "center", cellWidth: 54 },
-      2: { halign: "center", cellWidth: 54 },
+      0: { cellWidth: 37 },
+      1: { halign: "center", cellWidth: 33 },
+      2: { halign: "center", cellWidth: 34 },
+      3: { cellWidth: 74 },
     },
   });
 }

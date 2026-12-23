@@ -214,9 +214,10 @@ export function ThresholdControlsPanel({
   };
 
   return (
-    <div className="grid gap-2 sm:grid-cols-2 lg:min-w-[560px] lg:grid-cols-[1fr_1fr_auto]">
+    <div className="grid w-full min-w-0 gap-x-5 gap-y-3 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_auto] xl:max-w-[720px]">
       <ThresholdSelect
         label={t(language, 'lt1Mode')}
+        speed={analysis.selectedThresholds.aerobic?.speedKmh}
         value={controls.aerobicMethod}
         options={lt1MethodOptions}
         language={language}
@@ -224,6 +225,7 @@ export function ThresholdControlsPanel({
       />
       <ThresholdSelect
         label={t(language, 'lt2Mode')}
+        speed={analysis.selectedThresholds.anaerobic?.speedKmh}
         value={controls.anaerobicMethod}
         options={lt2MethodOptions}
         language={language}
@@ -265,20 +267,27 @@ export function ThresholdControlsPanel({
 
 function ThresholdSelect({
   label,
+  speed,
   value,
   options,
   language,
   onChange,
 }: {
   label: string;
+  speed?: number;
   value: Lt1MethodId | Lt2MethodId;
   options: Array<Lt1MethodId | Lt2MethodId>;
   language: Language;
   onChange: (method: Lt1MethodId | Lt2MethodId) => void;
 }) {
   return (
-    <label className="control-label">
-      {label}
+    <label className="control-label min-w-0">
+      <span className="flex items-center justify-between gap-2 tracking-wide">
+        {label}
+        <span className="shrink-0 font-bold tabular-nums normal-case tracking-normal text-slate-900" aria-live="polite">
+          {speed ? speed.toFixed(2) + ' km/h' : (language === 'nl' ? 'Niet beschikbaar' : 'Unavailable')}
+        </span>
+      </span>
       <select className="select-field" value={value} onChange={(event) => onChange(event.target.value as Lt1MethodId | Lt2MethodId)}>
         {options.map((option) => (
           <option key={option} value={option}>
@@ -393,6 +402,7 @@ function thresholdMethodLabel(method: Lt1MethodId | Lt2MethodId, language: Langu
     baseline_plus: { nl: 'Baseline + 0,5', en: 'Baseline + 0.5' },
     manual_lt1: { nl: 'Handmatig vastleggen', en: 'Set manually' },
     dmax_modified: { nl: 'D-Max vanaf gekozen LT1', en: 'D-Max from selected LT1' },
+    dmax_first_rise: { nl: 'D-Max vóór eerste stijging', en: 'D-Max before first rise' },
     dmax: { nl: 'D-Max', en: 'D-Max' },
     tangent51: { nl: 'Tangent 51', en: 'Tangent 51' },
     stegmann: { nl: 'Polynoom buigpunt', en: 'Polynomial inflection' },

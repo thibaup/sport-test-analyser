@@ -1,4 +1,5 @@
 import type {
+  RaceEstimate,
   TargetPaceCategory,
   TrainingZone,
   ZoneProfile,
@@ -233,9 +234,9 @@ const copy: Record<Language, Record<CopyKey, string>> = {
     raceEstimateNote:
       "Aparte wedstrijdinschattingen uit de lactaattest. Geen garantie en vooral nuttig als realistische richtlijn.",
     raceRiegelNote:
-      "Voorspellingen met de Riegel-regel op basis van de ingevoerde wedstrijdtijden.",
+      "De snelste ingevoerde tijd per afstand blijft staan. De methode per rij laat zien hoe de andere tijden zijn berekend.",
     raceBlendNote:
-      "Wedstrijdtijden en lactaattest worden per afstand gewogen gecombineerd.",
+      "De berekening verschilt per afstand. Waar ‘Gecombineerd’ staat, tellen zowel de wedstrijdtijden als de lactaattest mee.",
     estimatedTime: "Geschatte tijd",
     estimatedPace: "Geschat tempo",
     method: "Methode",
@@ -365,9 +366,9 @@ const copy: Record<Language, Record<CopyKey, string>> = {
     raceEstimateNote:
       "Separate race estimates from the lactate test. Not guaranteed, mainly useful as realistic guidance.",
     raceRiegelNote:
-      "Predictions use the Riegel rule based on the entered race times.",
+      "The fastest recorded result takes priority at each distance. The method column shows how the other times were calculated.",
     raceBlendNote:
-      "Race times and the lactate test are combined with distance-aware weighting.",
+      "Blended estimates combine races and the lactate test. Other distances use the method shown alongside the result.",
     estimatedTime: "Estimated time",
     estimatedPace: "Estimated pace",
     method: "Method",
@@ -689,4 +690,26 @@ function localizeTargetUse(
   if (distanceMeters <= 1000)
     return "Aerobe controle en ontspannen techniek over herhaalbare herhalingen.";
   return "Lange gecontroleerde aerobe herhaling voor tempodiscipline.";
+}
+
+export function raceMethodLabel(race: RaceEstimate, language: Language): string {
+  const nl = language === 'nl';
+  if (race.timeOverridden) return nl ? 'Handmatig aangepast' : 'Manual edit';
+  switch (race.predictionModel) {
+    case 'marathon_calibrated': return nl ? 'Langste wedstrijd · Riegel 1,10817' : 'Longest race · Riegel 1.10817';
+    case 'marathon_one': return nl ? 'Vickers–Vertosick · 1 wedstrijd + km/week' : 'Vickers–Vertosick · 1 race + km/week';
+    case 'marathon_two': return nl ? 'Vickers–Vertosick · 2 wedstrijden + km/week' : 'Vickers–Vertosick · 2 races + km/week';
+    case 'nearer_5k': return nl ? 'Dichtstbijzijnde wedstrijd · Riegel per afstand' : 'Nearer race · Riegel by distance';
+  }
+  if (race.source === 'lactate') return nl ? 'Lactaattest' : 'Lactate test';
+  if (race.source === 'blended') return nl ? 'Gecombineerd' : 'Blended';
+  if (race.observed) return nl ? 'Gemeten wedstrijdtijd' : 'Recorded race';
+  if ((race.inputCount ?? 1) > 1) {
+    return nl ? 'Riegel per afstand · dichtstbij telt zwaarst' : 'Riegel by distance · nearest counts most';
+  }
+  return nl ? 'Riegel per afstand' : 'Riegel by distance';
+}
+
+export function raceLabel(race: RaceEstimate, language: Language): string {
+  return race.distanceMeters === 21097.5 && language === 'nl' ? 'Halve marathon' : race.distanceLabel;
 }

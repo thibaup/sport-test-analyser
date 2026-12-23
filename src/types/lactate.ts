@@ -3,6 +3,7 @@ export type ThresholdMethodId =
   | 'fixed'
   | 'dmax'
   | 'dmax_modified'
+  | 'dmax_first_rise'
   | 'modifiedDmax'
   | 'baselinePlus'
   | 'manual_lt1'
@@ -19,7 +20,7 @@ export type ThresholdMethodId =
 
 export type ThresholdType = 'aerobic' | 'anaerobic';
 export type Lt1MethodId = 'manual_lt1' | 'baseline' | 'baseline_plus_04' | 'baseline_plus' | 'fixed_2';
-export type Lt2MethodId = 'manual_lt2' | 'dmax' | 'dmax_modified' | 'tangent51' | 'stegmann' | 'fixed_4';
+export type Lt2MethodId = 'manual_lt2' | 'dmax' | 'dmax_modified' | 'dmax_first_rise' | 'tangent51' | 'stegmann' | 'fixed_4';
 export type ManualThresholdTarget = 'aerobic' | 'anaerobic';
 export type ConfidenceLabel = 'high' | 'moderate' | 'low' | 'insufficient';
 export type ZoneProfile = 'beginner' | 'intermediate' | 'advanced';
@@ -27,7 +28,26 @@ export type ZoneCount = 5 | 7;
 export type PaceUnit = 'minPerKm' | 'minPerMile';
 export type DistanceUnit = 'km' | 'mi';
 
-export interface AthleteInfo {
+export interface PerformanceInputs {
+  weeklyKm?: number;
+  aerobicSpeedKmh?: number;
+  rampPeakKmh?: number;
+  sprintSpeedKmh?: number;
+  reservePercent?: number;
+}
+
+export interface SpeedProfile {
+  aerobicSpeedKmh?: number;
+  aerobicSource?: 'measured' | 'ramp';
+  sprintSpeedKmh?: number;
+  reserveKmh?: number;
+  reservePercent?: number;
+  intervalSpeedKmh?: number;
+  intervalDistanceMeters?: number;
+  conflict?: boolean;
+}
+
+export interface AthleteInfo extends PerformanceInputs {
   athleteName: string;
   testDate: string;
   coachName: string;
@@ -182,6 +202,8 @@ export interface TargetDistanceTime {
   totalVolumeMetersTo: number;
   explanation: string;
   formula: string;
+  bounded?: boolean;
+  displayDecimals?: number;
   timeFromOverridden?: boolean;
   timeToOverridden?: boolean;
   repetitionsFromOverridden?: boolean;
@@ -202,6 +224,7 @@ export interface TargetPaceCategory {
   totalVolume: string;
   formula: string;
   times: TargetDistanceTime[];
+  excludedDistances?: number[];
   warning?: string;
 }
 
@@ -215,6 +238,8 @@ export interface RaceEstimate {
   inputCount?: number;
   confidenceLabel: ConfidenceLabel;
   timeOverridden?: boolean;
+  observed?: boolean;
+  predictionModel?: 'marathon_calibrated' | 'marathon_one' | 'marathon_two' | 'nearer_5k';
 }
 
 export interface TargetTimeOverride {
@@ -257,6 +282,8 @@ export interface AppAnalysis {
   thresholdPairs: ThresholdPair[];
   selectedThresholds: ThresholdPair;
   maxLactate: MaxLactateResult;
+  speedProfile: SpeedProfile;
+  eightMinuteMarker?: { intensity: number; lactate: number; heartRate?: number };
   zones: TrainingZone[];
   targets: TargetPaceCategory[];
   raceEstimates: RaceEstimate[];

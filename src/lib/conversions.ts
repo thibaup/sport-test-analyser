@@ -1,4 +1,4 @@
-import type { DistanceUnit, PaceUnit } from '../types/lactate';
+import type { DistanceUnit, PaceUnit, TargetDistanceTime } from '../types/lactate';
 
 export const KM_PER_MILE = 1.609344;
 
@@ -107,4 +107,27 @@ export function formatRange(
 
 export function formatSpeed(speedKmh?: number): string {
   return Number.isFinite(speedKmh) ? `${round(speedKmh as number, 1)} km/h` : '-';
+}
+
+// Leave exact times in the analysis and round only the visible interval inwards.
+// Very narrow intersections may contain no whole second. Show fractions in that case.
+export function targetWindowText(time: TargetDistanceTime): [string, string] {
+  const { timeFromSeconds: start, timeToSeconds: end } = time;
+  const minDigits = time.displayDecimals ?? 0;
+  const render = (ticks: number, digits: number) => {
+    const scale = 10 ** digits;
+    return formatDuration(Math.floor(ticks / scale)) +
+      (digits ? '.' + String(ticks % scale).padStart(digits, '0') : '');
+  };
+  if (!time.bounded) {
+    const nearest = (value: number) => render(Math.round(value * 10 ** minDigits), minDigits);
+    return [nearest(start), nearest(end)];
+  }
+  for (let digits = minDigits; digits <= 6; digits++) {
+    const scale = 10 ** digits;
+    const low = Math.ceil(start * scale - 1e-8);
+    const high = Math.floor(end * scale + 1e-8);
+    if (low <= high) return [render(low, digits), render(high, digits)];
+  }
+  return [render(Math.round(start * 1e6), 6), render(Math.round(end * 1e6), 6)];
 }

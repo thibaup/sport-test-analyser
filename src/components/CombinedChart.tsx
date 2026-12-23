@@ -64,7 +64,7 @@ export function CombinedChart({
 
   return (
     <section className="section-card">
-      <div className="section-heading">
+      <div className="section-heading max-xl:flex-col">
         <div>
           <p className="eyebrow">{t(language, "chart")}</p>
           <h2>{t(language, "combinedChart")}</h2>
@@ -84,7 +84,7 @@ export function CombinedChart({
             <ComposedChart
               data={chartData}
               className={hasManualThreshold ? "cursor-crosshair" : undefined}
-              margin={{ top: 20, right: hasHeartRateLine ? 72 : 28, bottom: 20, left: 16 }}
+              margin={{ top: 20, right: hasHeartRateLine ? 10 : 24, bottom: 16, left: 0 }}
               onMouseDown={(state: ChartClickState) => {
                 if (!hasManualThreshold) return;
                 isDraggingThreshold.current = true;
@@ -158,14 +158,14 @@ export function CombinedChart({
                 y={2}
                 stroke="#0ea5e9"
                 strokeDasharray="6 4"
-                label="2 mmol/L"
+                label={{ value: "2 mmol/L", position: "insideTopLeft", fontSize: 12, fill: "#0369a1" }}
               />
               <ReferenceLine
                 yAxisId="lactate"
                 y={4}
                 stroke="#f97316"
                 strokeDasharray="6 4"
-                label="4 mmol/L"
+                label={{ value: "4 mmol/L", position: "insideTopLeft", fontSize: 12, fill: "#c2410c" }}
               />
               {analysis.selectedThresholds.aerobic?.speedKmh && (
                 <ReferenceLine
@@ -173,7 +173,7 @@ export function CombinedChart({
                   x={analysis.selectedThresholds.aerobic.speedKmh}
                   stroke="#0891b2"
                   strokeDasharray="4 3"
-                  label="AeT"
+                  label={{ value: "LT1", position: "insideTopLeft", fontSize: 13, fontWeight: 700, fill: "#0e7490" }}
                 />
               )}
               {analysis.selectedThresholds.anaerobic?.speedKmh && (
@@ -182,7 +182,7 @@ export function CombinedChart({
                   x={analysis.selectedThresholds.anaerobic.speedKmh}
                   stroke="#dc2626"
                   strokeDasharray="4 3"
-                  label="AnT"
+                  label={{ value: "LT2", position: "insideTopRight", fontSize: 13, fontWeight: 700, fill: "#b91c1c" }}
                 />
               )}
               <Line

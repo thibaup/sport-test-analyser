@@ -8,6 +8,7 @@ import { t, type Language } from "../lib/i18n";
 
 interface EditableDurationProps {
   seconds: number;
+  displayValue?: string;
   isCustom?: boolean;
   label: string;
   language: Language;
@@ -20,6 +21,7 @@ interface EditableDurationProps {
 
 export function EditableDuration({
   seconds,
+  displayValue,
   isCustom = false,
   label,
   language,
@@ -29,22 +31,24 @@ export function EditableDuration({
   maxSeconds,
   onChange,
 }: EditableDurationProps) {
-  const [draft, setDraft] = useState(() => formatDuration(seconds));
+  const shown = displayValue ?? formatDuration(seconds);
+  const [draft, setDraft] = useState(shown);
 
   useEffect(() => {
-    setDraft(formatDuration(seconds));
-  }, [seconds]);
+    setDraft(shown);
+  }, [shown]);
 
   const commit = () => {
+    if (draft === shown) return;
     const parsed = parseTimeToSeconds(draft);
     if (parsed !== undefined && (allowZero ? parsed >= 0 : parsed > 0)
       && (minSeconds === undefined || parsed >= minSeconds)
       && (maxSeconds === undefined || parsed <= maxSeconds)) {
       onChange(parsed);
-      setDraft(formatDuration(parsed));
+      setDraft(shown);
       return;
     }
-    setDraft(formatDuration(seconds));
+    setDraft(shown);
   };
 
   return (
@@ -62,7 +66,7 @@ export function EditableDuration({
         onKeyDown={(event) => {
           if (event.key === "Enter") event.currentTarget.blur();
           if (event.key === "Escape") {
-            setDraft(formatDuration(seconds));
+            setDraft(shown);
             event.currentTarget.blur();
           }
         }}

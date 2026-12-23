@@ -309,7 +309,7 @@ describe('lactate analysis reference regressions', () => {
   it('defaults the app to baseline plus 0.4 LT1 and modified D-max LT2', () => {
     expect(defaultThresholdControls.aerobicMethod).toBe('baseline_plus_04');
     expect(defaultThresholdControls.anaerobicMethod).toBe('dmax_modified');
-    expect(lt2MethodOptions).toEqual(['dmax_modified', 'manual_lt2']);
+    expect(lt2MethodOptions).toEqual(['dmax_modified', 'dmax_first_rise', 'manual_lt2']);
   });
 
   it('accepts valid manual thresholds inside the tested range', () => {

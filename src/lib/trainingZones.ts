@@ -20,7 +20,7 @@ const NMR_HEART_RATE_SPLIT = 0.7;
 
 interface StandardZone {
   id: string;
-  zone: number;
+  zone: number
   shortName: string;
   boundaryLabel: string;
   minIntensity: number;
